@@ -1,86 +1,124 @@
 <div align="center">
 
-# ComfyUI Krea2 Smart Sampler
-**Custom node for Krea2 Sampler, RAW and Turbo.**
+# Krea 2 Smart Sampler
 
-![Krea 2 Smart Sampler Screenshot](./images/main.png)
+**Flexible sampling, quality presets, and prompt control for Krea 2 Turbo and RAW.**
+
+![Krea 2 Smart Sampler Workflow](./images/main.png)
+
 </div>
 
-Krea2 Smart Sampler is a custom sampler for ComfyUI designed to improve flexibility, image quality, and prompt adherence when working with Krea2 Turbo and RAW.
+**Krea 2 Smart Sampler** is a VicNodes custom node for generating and refining images with Krea 2 Turbo and RAW. It combines native ComfyUI sampling, three experimental strategies, adjustable prompt adherence, and optional external sampler and sigma inputs in one node.
 
-Inspired by the [MOSS Smart Sampler](https://github.com/VictorDmAlves/comfyui-moss-smart-sampler), it introduces multiple sampling strategies, including `Native Reference`, `Stage Weighted`, `Smooth Warp`, and `Refined Solver`, allowing users to experiment with different denoising approaches while maintaining full control over samplers and schedulers.
+It supports **TXT2IMG, IMG2IMG, and second-pass refinement** without requiring a separate sampling extension for its built-in modes.
 
-The node also includes quality presets optimized for Krea2 Turbo and RAW, ranging from fast generation to more refined outputs, as well as an optional Prompt Adherence feature that adjusts internal text conditioning to help the model follow prompts more closely.
+## Latest release
 
-Supporting both TXT2IMG and IMG2IMG, including second-pass refinement, Krea2 Smart Sampler combines these features into a single, easy-to-use node without requiring external sampling extensions.
+### 1.0.4
+- Added optional SAMPLER and SIGMAS inputs, allowing external samplers and sigma schedules to override internal settings.
+- Reorganized the node parameters for a cleaner and more intuitive interface.
+- Renamed quality_preset to preset and sampling_mode to mode.
+- Added the add_noise toggle to control initial noise injection during sampling.
 
-## Quality presets
-| Preset | Intended checkpoint | Steps | CFG (ComfyUI) | Notes |
+## Presets
+
+| Preset | Intended model | Steps | CFG | Purpose |
 | :-- | :-- | --: | --: | :-- |
-| **Turbo** | **Krea 2 Turbo** | **8** | **1.0** | Reference recipe for distilled Turbo model |
-| **Fast** | Krea 2 RAW | 25 | 4.5 | User-tested, speed-focused RAW starting point |
-| **Balanced (default)** | Krea 2 RAW | 32 | 3.5 | Flexible starting point; also useful for second-pass experiments |
-| **Quality** | Krea 2 RAW | 52 | 3.0 | User-tested RAW quality-oriented starting point |
-| **Custom** | Either checkpoint | Manual | Manual | Keeps your edited Steps and CFG |
+| **Turbo** | Krea 2 Turbo | 8 | 1.0 | Reference settings for the distilled checkpoint |
+| **Fast** | Krea 2 RAW | 25 | 4.5 | Faster RAW generations |
+| **Balanced (default)** | Krea 2 RAW | 32 | 3.5 | Everyday use and second-pass experiments |
+| **Quality** | Krea 2 RAW | 52 | 3.0 | Longer RAW sampling |
+| **Custom** | Either | Manual | Manual | User-defined Steps and CFG |
 
-These presets only change **visible Steps and CFG**. They do not change the MODEL, sampler, scheduler, sampling mode, LoRA, flow shift, checkpoint, or resolution. Fast/Balanced/Quality are practical user-tested starting points rather than guaranteed improvements.
+Presets update **Steps and CFG only**. They do not load or switch checkpoints, change the sampler or scheduler, modify flow shift, or alter resolution. Editing Steps or CFG manually changes the selection to **Custom**. Fast, Balanced, and Quality are tested starting points, not guaranteed quality improvements.
 
-The Turbo preset **does not make RAW behave like the distilled Turbo checkpoint**. Load Krea2 Turbo upstream when using Turbo, and load Krea2 RAW upstream for Fast/Balanced/Quality. Custom can be used with either model.
+> **Model selection:** Load Krea 2 Turbo upstream for the Turbo preset and Krea 2 RAW upstream for the RAW presets. Selecting Turbo does not convert a RAW checkpoint into the distilled model.
 
-## Controls (top to bottom)
-**Base sampling:** Seed · Steps · CFG · Sampler · Scheduler · Denoise
+## Inputs and controls
 
-**Quality:** Quality Preset (Turbo / Fast / Balanced / Quality / Custom)
+### Connections
 
-**Smart sampling:** Sampling Mode · Sigma Strength
-
-**Prompt adherence:** Prompt Adherence · Adherence Strength · Text Scale
-
-**Advanced optional:** Add Noise
-
-The seed retains native ComfyUI `control_after_generate` support. You can freely edit Steps and CFG after choosing a preset; the dropdown then shows **Custom**, so the settings shown in the UI always match the executed ones.
-
-### Sampling modes
-| Mode | Algorithm | Native sampler support |
+| Input | Type | Description |
 | :-- | :-- | :-- |
-| **Native Reference** | Same `comfy.sample.sample()` path as ComfyUI's KSampler | Any supported native sampler/scheduler |
-| **Stage Weighted** | Adjusts positions of sigmas in the selected native schedule | Any supported native sampler/scheduler |
-| **Smooth Warp** | Smooth, monotonic repositioning of sigmas | Any supported native sampler/scheduler |
-| **Refined Solver** | One model call per step; Euler derivative with bounded historical AB2-style correction | **Euler only**, any supported scheduler |
+| `model` | `MODEL` | Loaded Krea 2 model, with any upstream patches or LoRAs |
+| `positive` | `CONDITIONING` | Positive conditioning |
+| `negative` | `CONDITIONING` | Negative conditioning |
+| `latent_image` | `LATENT` | Empty or encoded latent for TXT2IMG or IMG2IMG |
+| `sampler_opt` | `SAMPLER` · optional | Overrides the internal `sampler_name` selection |
+| `sigmas_opt` | `SIGMAS` · optional | Uses the supplied sigma schedule instead of generating one internally |
 
-`Sigma Strength` (0–1, default 0.5) controls only the three experimental modes; it is ignored by Native Reference. A stronger value means **a larger numerical change**, not necessarily higher quality.
+**Output:** `samples` (`LATENT`), ready for VAE Decode or a subsequent sampling pass.
 
-`Prompt Adherence` is an independent text-fusion experiment and is **OFF** by default.
+### Widgets (top to bottom)
 
-`Adherence Strength` controls fusion adjustment.
+| Parameter | Description |
+| :-- | :-- |
+| `seed` | Random seed for repeatable sampling |
+| `control_after_generate` | Native ComfyUI seed behavior after each generation |
+| `preset` | Turbo, Fast, Balanced, Quality, or Custom |
+| `steps` | Number of internal sampling steps; editable with Custom |
+| `cfg` | Classifier-free guidance scale |
+| `sampler_name` | Internal sampler, unless a SAMPLER input is connected |
+| `scheduler` | Internal sigma scheduler, unless SIGMAS are connected |
+| `denoise` | Denoising strength for internally generated schedules |
+| `mode` | Native Reference, Stage Weighted, Smooth Warp, or Refined Solver |
+| `sigma_strength` | Intensity of experimental sigma/solver adjustments (default: `0.50`) |
+| `prompt_adherence` | Enables optional text-fusion adjustment |
+| `adherence_strength` | Strength of the text-fusion correction |
+| `text_scale` | Scale of internal `txtmlp` output (`1.00` is neutral) |
+| `add_noise` | Controls initial noise addition during sampling |
 
-`Text Scale` scales internal `txtmlp` output (1.0 = neutral).
+### External SAMPLER and SIGMAS
 
-It may increase prompt fidelity but also affect contrast, style, lighting, and texture, and may add compute time. It does not disable content-safety filters and cannot guarantee every prompt will be followed. Avoid stacking it with other text-fusion patches until compatibility is verified.
+Both optional inputs take priority over their internal equivalents:
 
-### Flow shift and resolution
-The node respects the loaded MODEL's `model_sampling` configuration. It does not override flow shift or change latent resolution. Check the model settings in your existing Turbo/RAW ComfyUI workflow.
+| Connected input | Behavior |
+| :-- | :-- |
+| **None** | Uses the selected internal sampler and internally generated sigmas |
+| **SAMPLER** | Uses the external sampler instead of `sampler_name`; its settings take priority over the internal Refined Solver |
+| **SIGMAS** | Uses the provided sigma sequence unchanged; internal Steps, Scheduler, Denoise, Mode, and Sigma Strength do not rebuild or reshape it |
+| **Both** | Uses the external sampler with the external sigma sequence |
 
-## Compatibility and testing
-- Requires a ComfyUI version with Krea2, native `comfy.samplers.KSampler`, and keyed model-patcher wrappers for Prompt Adherence.
-- Supports standard 4D image latents and 5D Qwen/Wan-family encoded image latents (as produced by the Krea2 VAE), including IMG2IMG and second passes. This is an image sampler; it does not add video-model support.
-- Uses one common mathematical sampling implementation for Turbo and RAW. The presets are merely suggested numerical settings.
-- CPU backend tests use PyTorch and mocked ComfyUI APIs; JavaScript tests exercise a mocked LiteGraph node and cover v0.1.x, v1.0.0, and v1.0.1/v1.0.2 workflow loading. These tests do not replace running the models on a GPU.
-- Run local tests with `python -m unittest discover -s tests -p 'test_cpu.py'` and `node tests/test_presets.cjs`.
-- No additional pip dependencies beyond the existing ComfyUI installation.
+This allows separate ComfyUI nodes, such as **KSamplerSelect**, **SamplerEulerAncestral**, or **BasicScheduler**, to provide their own sampler behavior or schedule. Noise-related options supported by an external sampler remain configured on that external node.
 
-## Sources and credits
-- [Krea AI Krea 2 inference README](https://github.com/krea-ai/krea-2) — Turbo/RAW reference settings.
-- [ComfyUI Krea 2 guide](https://docs.comfy.org/tutorials/image/krea/krea-2) and [native sampler implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py).
-- Optional Prompt Adherence inspired by the MIT-licensed [ComfyUI-Krea2-Enhancer](https://github.com/K3nt3L/ComfyUI-Krea2-Enhancer). See `licenses/`.
+## Sampling modes
 
-## Third-party notices
-As mentioned above, this plugin's experimental text-fusion adjustment is conceptually based on the **ComfyUI-Krea2-Enhancer** project, originally written by **Capitan01R**, and preserved by **K3nt3L**.
+| Mode | Behavior | Compatibility |
+| :-- | :-- | :-- |
+| **Native Reference** | Uses the native ComfyUI sampling path | Selected native sampler and scheduler |
+| **Stage Weighted** | Redistributes sigma positions across sampling stages | Native sampler with an internal schedule |
+| **Smooth Warp** | Smoothly reshapes sigma progression while maintaining its order | Native sampler with an internal schedule |
+| **Refined Solver** | Applies a bounded, history-based correction to Euler updates | Internal Euler sampler |
 
-- Source: https://github.com/K3nt3L/ComfyUI-Krea2-Enhancer
-- Upstream license: MIT
+`Sigma Strength` ranges from `0.00` (no experimental adjustment) to `1.00` (maximum adjustment). It has no effect on Native Reference; larger values do **not** guarantee better results.
 
-This implementation is independent and uses its own wrapper and integration code; the 12-tap enhancement coefficients, 24-chunk representation, and relative update cap were adapted from that project's public source. The original project retains its attribution and license terms.
+### Prompt Adherence
+
+Prompt Adherence is an **optional, independent text-conditioning experiment**, disabled by default. `adherence_strength` controls the extra fusion correction, while `text_scale` changes the scale of the internal text representation.
+
+It can improve adherence to a prompt, but may also change contrast, lighting, texture, or composition and increase processing time. It does not disable safety mechanisms or guarantee that every prompt will be followed. Avoid combining it with other text-fusion patches without testing compatibility.
+
+## Compatibility and notes
+
+- Supports **4D and 5D image latents**, including Krea 2 VAE encoded inputs for IMG2IMG and second passes.
+- Preserves the loaded model's **flow shift** and latent resolution; configure those upstream.
+- Uses the same sampling logic for Turbo and RAW; their presets differ in Steps and CFG.
+- The **Balanced** preset can serve as a second-pass starting point when paired with a suitable Denoise value.
+- Requires a compatible ComfyUI installation; GPU behavior should be checked with the chosen checkpoint and scheduler.
+- This node samples images; it does not add video-model support.
+
+## Sources
+
+- [Krea AI — Krea 2](https://github.com/krea-ai/krea-2) — model and reference inference settings.
+- [ComfyUI — Krea 2 guide](https://docs.comfy.org/tutorials/image/krea/krea-2) — model setup and workflow guidance.
+- [ComfyUI — native samplers](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py) — scheduler and sampler integration.
+- [MOSS Smart Sampler](https://github.com/VictorDmAlves/comfyui-moss-smart-sampler) — earlier project that inspired the sampler design.
+- [ComfyUI-Krea2-Enhancer](https://github.com/K3nt3L/ComfyUI-Krea2-Enhancer) — original inspiration for the optional Prompt Adherence implementation (MIT license).
+
+### Third-party attribution
+
+The text-fusion adjustment draws on work originally authored by **Capitan01R** and maintained by **K3nt3L** in ComfyUI-Krea2-Enhancer. The implementation uses its own integration code; enhancement coefficients, representation layout, and update limits were adapted from the upstream project. The upstream authors retain their attribution and license rights.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

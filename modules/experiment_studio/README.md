@@ -1,48 +1,114 @@
 <div align="center">
 
-# ComfyUI Experiment Studio
-**Test parameters in your existing Workflow, export the result.**
+# Experiment Studio
 
-![ComfyUI Experiment Studio overview](./images/main.png)
+**Test multiple settings in one Workflow. Compare results without rebuilding your pipeline.**
+
+![Experiment Studio Workflow](./images/main.png)
+
 </div>
 
-Experiment Studio tests parameters in **your existing Workflow**; it does not require a special sampler graph. Connect the decoded `IMAGE` to **Experiment Studio** and click **Open Experiment Studio**.
+Experiment Studio is a **VicNodes** module for running controlled parameter comparisons in an existing ComfyUI Workflow. It reuses your connected generation pipeline, changes selected widget values between runs, and organizes the images for side-by-side review.
 
-# Why use it?
-- Sweep model/UNET filenames, LoRA strengths, `sampler_name`, `scheduler`, CFG, steps, denoise, or other directly editable parameters.
-- Use up to **12 axes** (and 96 runs), either **Cross all** or **Pair by position**.
-- **Nested Axes** keep model-specific LoRAs/presets together: one UNET can run without a LoRA while another uses an eight-step LoRA, without wrong cross-combinations.
-- Use fixed seeds, explicit seed values, or unique random seeds per run with configurable repetitions.
-- See sampler previews, execution progress, and ETA; browse all images with arrows and **Return to Live**.
-- Export caption-wrapped PNG comparison grids, JSON, CSV and full-resolution PNGs.
-- Experimental **Inspect preset effects** captures synchronous frontend preset callbacks (for steps, CFG etc.) when supported by the custom node.
+## Latest release
 
-# XY Plot comparison
-For a conventional **XY Plot**, choose `sampler_name` as Axis 1 and `scheduler` as Axis 2, enter the alternatives and use **Cross all**. With two samplers and three schedulers, you get six tested combinations. You can also add more axes, nest values under specific models, and repeat each configuration with several seeds.
+### 1.2.2
+- Improved the XY Plot export with a cleaner, more compact layout and minimal spacing between images.
+- Reorganized Positive/Negative Prompts and Shared Settings into a side-by-side header.
+- Replaced individual image titles with run identifiers (R001, R002, etc.), keeping detailed parameters in the legend below.
+- Removed JSON and CSV export options, retaining only PNG and XY Plot exports.
+- Optimized shared seed information to reduce redundant text and improve readability.
 
-**Export layout:** the standard PNG exporter remains a labeled result gallery, while **Export XY Plot** generates a compact comparison-first X/Y matrix with minimal spacing between images.
+## Features
 
-# Notes
-- One working model pipeline at a time.
-- Only exposed, unlinked prompt widget inputs can be changed directly. Connected seed inputs are not overridden by the seed controls.
-- Preset syncing depends on frontend callbacks; verify with **Inspect preset effects** before submitting large tests.
-- Intermediate previews require ComfyUI to send frames. Normal/Reduced controls only the Studio display frequency.
-- Pause/Stop apply after the current run; experiments are not resumed automatically after browser restart.
+| Feature | What it does |
+| --- | --- |
+| **Parameter sweeps** | Vary UNET/checkpoint selections, LoRAs, CFG, steps, denoise, samplers, schedulers, and other exposed widget inputs. |
+| **Flexible axes** | Configure up to **12 axes**, with a maximum of **96 planned runs**. Combine values using **Cross all combinations** or **Pair by position**. |
+| **Nested Axes** | Link dependent settings to a parent choice, such as giving one UNET a particular LoRA or preset while another uses different settings. |
+| **Seed controls** | Keep a fixed seed, supply seeds through an axis, or use **Random per run** with multiple samples per configuration. |
+| **Preset inspection** | Inspect synchronous widget changes triggered by supported preset/profile selectors before running an experiment. |
+| **Execution monitor** | Follow run progress, sampler steps, elapsed time, estimated remaining time, and live previews when ComfyUI provides them. |
+| **Results viewer** | Browse generated images across runs and batches, including navigation back to **Return to Live**. |
+| **PNG exports** | Save either a labeled comparison grid or a compact **XY Plot** organized around the selected axes. |
 
-# Sources
-- [Custom Node Types and Architecture](https://docs.comfy.org/custom-nodes/overview) — Overview of custom nodes and the ComfyUI client/server architecture.
-- [JavaScript Extensions](https://docs.comfy.org/custom-nodes/js/javascript_overview) — Frontend extension registration, UI integration, and custom interfaces.
-- [JavaScript Hooks](https://docs.comfy.org/custom-nodes/js/javascript_hooks) — Node lifecycle hooks and interaction with frontend widgets.
-- [Server Routes (HTTP and WebSocket API)](https://docs.comfy.org/development/comfyui-server/comms_routes) — Workflow submission, execution queues, history, and server communication.
-- [ComfyUI — Server Implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py) — API routes, execution events, queue management, and model unloading.
-- [ComfyUI — Progress System](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_execution/progress.py) — Progress tracking and intermediate preview events.
+## Quick Start
+
+1. Add **Experiment Studio** from `VicNodes > Experiment Studio` to your existing Workflow.
+2. Connect the decoded **IMAGE** output of your generation pipeline to the node.
+3. Click **Open Experiment Studio** and select the node input you want to test.
+4. Define the values or an increment/decrement range. Add independent or Nested Axes as needed.
+5. Choose the seed and combination modes, check the planned runs, then click **Start experiment**.
+6. Browse the images in **Results** and export the comparison you want.
+
+For example, testing `cfg` with **Start = 4**, **Step = 0.2**, and **Count = 4** produces four configurations: `4.0`, `4.2`, `4.4`, and `4.6`.
+
+## Example: Difference in LoRA strength with the same seed
+
+<div align="center">
+
+![LoRA strength with the same seed](./images/example.gif)
+
+</div>
+
+## Working with Axes
+
+| Option | Behavior |
+| --- | --- |
+| **Cross all combinations** | Tests every combination of values across independent axes. |
+| **Pair by position** | Pairs axis values by their positions rather than creating every possible cross-combination. |
+| **Nested under another axis** | Applies dependent settings only to the relevant parent choice, avoiding unwanted model/LoRA or preset combinations. |
+| **Fixed / Seed axis** | Reuses the specified seed unless a Seed axis overrides it. |
+| **Random per run** | Draws different seeds for individual runs, with an optional number of samples per configuration. |
+
+**Example:** Compare two UNETs with the same seed while linking a Turbo LoRA to only the UNET that requires it. Then add sampler and scheduler axes to compare their combinations without applying that LoRA to both models.
+
+## Results and Export
+
+| Export | Best for | Layout |
+| --- | --- | --- |
+| **Export selected PNG** | Detailed records and labeled comparisons | A PNG grid with captions for the selected results. |
+| **Export XY Plot** | Fast visual comparison | A compact X/Y matrix with closely spaced images, run identifiers (`R001`, `R002`, etc.), shared settings, available prompts, and a run legend. |
+
+The XY Plot exporter uses the selected X and Y parameters to place results in the matrix. When only one axis is selected, it creates a single-row comparison. Unexecuted combinations can appear as **Not tested**; multiple completed runs matching one X/Y cell remain grouped there.
+
+**XY Plot example:** Set `sampler_name` as X and `scheduler` as Y. Two samplers crossed with three schedulers produce six planned configurations, provided no additional axes expand the experiment.
+
+## Advanced Settings
+
+Advanced settings are collapsed by default and include:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| **Auto-sync preset/profile dependent widgets** | Enabled | Attempts to capture dependent widget values changed by compatible frontend callbacks. |
+| **Enable live previews** | Enabled | Displays intermediate previews when the active sampler and ComfyUI send them. |
+| **Preview update frequency** | Normal | Controls how often the Studio refreshes a received preview. **Reduced** updates the display less frequently. |
+| **Model cache management** | Auto | Leaves cache handling to ComfyUI. **Unload on model change** requests a model unload between runs when an identifiable UNET/checkpoint changes. |
+
+## Technical Notes
+
+- Experiment Studio changes directly editable, unlinked inputs in the queued Workflow. A single connected generation pipeline must be used for each experiment; it does not automatically assemble separate model architectures.
+- **Connected seed inputs** are not overridden by the Studio's seed controls.
+- Preset auto-sync depends on compatible **synchronous frontend callbacks**. Backend-only or asynchronous behaviors may not be detected. Use **Inspect preset effects** before large tests.
+- Live previews depend on frames emitted by ComfyUI. **Normal** and **Reduced** affect the display refresh rate, not the sampler's preview generation.
+- **Pause** and **Stop** take effect after the current run. An interrupted experiment is not automatically resumed after restarting the browser.
+- Model unload requests use ComfyUI's global unload behavior; they are not limited to the previous UNET. **Auto** is recommended unless extra memory management is needed.
+- **Clear Results** clears the editor results and the node's displayed preview; it does not delete images already saved on disk.
+
+## Sources
+
+- [Custom Node Types and Architecture](https://docs.comfy.org/custom-nodes/overview) — Custom-node structure and ComfyUI's client/server architecture.
+- [JavaScript Extensions](https://docs.comfy.org/custom-nodes/js/javascript_overview) — Frontend extensions and custom interfaces.
+- [JavaScript Hooks](https://docs.comfy.org/custom-nodes/js/javascript_hooks) — Node lifecycle hooks and widget interactions.
+- [Server Routes (HTTP and WebSocket API)](https://docs.comfy.org/development/comfyui-server/comms_routes) — Prompt submission, execution queues, history, and server communication.
+- [ComfyUI — Server Implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py) — API routes, execution events, and model unloading.
+- [ComfyUI — Progress System](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_execution/progress.py) — Progress updates and intermediate previews.
 - [ComfyUI Frontend — Extension Development](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/extensions/development.md) — Frontend extension conventions and integration guidance.
-- [XY Plot Pixaroma](https://workflows.pixaroma.com/help/nodes/xy-plot/) — Reference for XY Plot-style parameter sweeps and labeled image comparisons.
-- [ComfyUI Pixaroma — Source Repository](https://github.com/pixaroma/ComfyUI-Pixaroma) — Open-source collection of nodes, including an XY Plot tool.
+- [XY Plot Pixaroma](https://workflows.pixaroma.com/help/nodes/xy-plot/) — Reference for XY Plot-style parameter comparisons.
+- [ComfyUI Pixaroma — Source Repository](https://github.com/pixaroma/ComfyUI-Pixaroma) — Open-source collection containing an XY Plot tool.
 
-Thanks to the ComfyUI team and open-source community for the documentation, APIs, and extensibility that make tools like Experiment Studio possible.
+Thanks to the **ComfyUI team**, **Pixaroma**, and the wider open-source community for their documentation, tools, and inspiration. Experiment Studio uses ComfyUI's execution infrastructure to provide its own experiment orchestration, Nested Axes, progress monitoring, and image comparison interface.
 
-Experiment Studio uses ComfyUI's execution infrastructure to provide experiment orchestration, nested parameter combinations, live progress monitoring, and comparative image exports.
+## License
 
-# License
-See [LICENSE](LICENSE).
+See the [VicNodes LICENSE](../../LICENSE).

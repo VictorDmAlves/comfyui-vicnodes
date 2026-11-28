@@ -1,82 +1,94 @@
 <div align="center">
 
-# ComfyUI Latent Size Picker
-**All-in-one empty latent picker with complete features and support with all main models.**
+# Latent Size Picker
 
-![ComfyUI Latent Size Picker Screenshot](./images/main.png)
+**Model-aware empty latents and flexible image resolutions for ComfyUI.**
+
+![Latent Size Picker Workflow](images/main.png)
+
 </div>
 
-Select an image resolution, optionally connect a ComfyUI `MODEL`, and produce an empty `LATENT` that matches the model's native latent architecture. The node also outputs the final width, height, aspect ratio, and megapixels so the dimensions can be reused elsewhere in a Workflow.
+Choose from **36 resolution presets** or set custom dimensions, then generate an empty `LATENT` for your image Workflow. When a `MODEL` is connected, **Auto** selects the appropriate native ComfyUI latent path. The node also outputs the final dimensions, aspect ratio, and megapixels for use elsewhere in your Workflow.
 
-It is intended to replace a separate resolution picker followed by an additional empty-latent node.
+This combines the resolution picker and model-specific empty-latent selection in one node, without requiring `comfyui_essentials`.
 
-# Auto support
-Set `latent_type` to `Auto` and connect the native `MODEL` output. Detection reads the model's `latent_format` and associated metadata; it does **not** inspect checkpoint filenames, reload weights, or use guessed text matches as a fallback.
+## Latest release
 
-| Image model / family | Format detected | Native ComfyUI delegate | Latent layout |
+### 1.0
+- Initial commit.
+
+## Quick start
+
+1. Add **VicNodes → Latent Size Picker → Latent Size Picker**.
+2. Connect a ComfyUI `MODEL`, and leave `latent_type` on `Auto`. Alternatively, choose a supported latent type manually without connecting a model.
+3. Select a resolution and `batch_size`, then connect `LATENT` to your sampler's latent input. Use `width` and `height` wherever the same dimensions are needed.
+
+## Automatic model support
+
+`Auto` reads the connected model's native `latent_format` and related metadata. It does **not** rely on checkpoint filenames, guessed name matches, or reloading model weights.
+
+| Model / family | Detected format | Native ComfyUI path | Latent layout |
 | --- | --- | --- | --- |
-| SD 1.5 / SD 2.x / SDXL / Illustrious | SD15 / SDXL | `EmptyLatentImage` | 4 channels, 8× compression |
+| SD 1.5 / SD 2.x / SDXL / Illustrious | SD15 / SDXL | `EmptyLatentImage` | 4 channels, 8× spatial compression |
 | SD3 / SD3.5 | SD3 | `EmptySD3LatentImage` | 16 channels, 8× |
 | FLUX.1 / Z-Image / Lumina 2 / Chroma FLUX-style / HiDream FLUX-style | Flux | `EmptySD3LatentImage` | 16 channels, 8× |
-| Qwen Image (original / 2511 / 2512) | Wan21 (image family) | `EmptySD3LatentImage` | 16 channels, 8× |
-| Anima / Krea 2 / JoyImage | Wan21 (image family) | `EmptySD3LatentImage` | 16 channels, 8× |
+| Qwen Image (original / 2511 / 2512) | Wan21 (image-family configuration) | `EmptySD3LatentImage` | 16 channels, 8× |
+| Anima / Krea 2 / JoyImage | Wan21 (image-family configuration) | `EmptySD3LatentImage` | 16 channels, 8× |
 | FLUX.2 / FLUX.2 Klein / MOSS-Image / Ideogram 4 / Ernie Image / MageFlow | Flux2 | `EmptyFlux2LatentImage` | 128 channels, 16× |
-| Qwen Image 2.1 | QwenImage21 | `EmptyLatentImage` + native `comfy.sample.fix_empty_latent_channels` | 64 channels, 16× |
-| Hunyuan Image 2.1 (base) | HunyuanImage21 | `EmptyLatentImage` + native `comfy.sample.fix_empty_latent_channels` | 64 channels, 32× |
-| WAN 2.1 / WAN 2.2 14B (single image) | `EmptyLatentImage`, normalized in KSampler |
-| WAN 2.2 TI2V 5B (single image) | Specialized native 48-channel generator, frame count fixed to 1 |
-| WAN 2.1 / WAN 2.2 14B (single image) | Wan21, temporal model | `EmptyLatentImage`; converted automatically by `KSampler` through `comfy.sample.fix_empty_latent_channels` | Picker output: 4D, 4 channels, 8×; sampler input is adapted to 5D, 16 channels, 1 temporal slice |
-| WAN 2.2 TI2V 5B (single image) | Wan22, temporal model | `Wan22ImageToVideoLatent` native empty-image branch, with `length=1` internally; native batch repetition when needed | 5D, 48 channels, 16× spatial compression, 1 temporal slice |
+| Qwen Image 2.1 | QwenImage21 | `EmptyLatentImage` + `comfy.sample.fix_empty_latent_channels` | 64 channels, 16× |
+| Hunyuan Image 2.1 (base) | HunyuanImage21 | `EmptyLatentImage` + `comfy.sample.fix_empty_latent_channels` | 64 channels, 32× |
+| WAN 2.1 / WAN 2.2 14B (single image) | Wan21 (temporal model) | `EmptyLatentImage`; adapted by `KSampler` | Picker output: 4D, 4 channels, 8×; sampler adapts to 5D, 16 channels, 1 frame |
+| WAN 2.2 TI2V 5B (single image) | Wan22 (temporal model) | `Wan22ImageToVideoLatent` empty-image path, fixed internally to `length=1` | 5D, 48 channels, 16×, 1 frame |
 
-The two 64-channel paths deliberately invoke **ComfyUI's own** empty-latent conversion API; the plugin does not implement its own PyTorch latent allocator. Sizes for these models are rounded to 32-pixel multiples, and output `width`/`height` report the resulting values.
+The Qwen Image 2.1 and Hunyuan Image 2.1 paths use **ComfyUI's native empty-latent conversion**. For WAN 2.1/2.2 14B single-image generation, the picker deliberately returns the same standard empty latent used by the Essentials-style picker, letting the sampler perform its native conversion. For WAN 2.2 TI2V 5B, the native path produces one temporal slice; `batch_size` still controls the number of images.
 
-**Model-specific note:** For Qwen Image 2.1 **image editing**, the reference-aware native `TextEncodeQwenImage21` latent is preferred because it matches the first reference image size and carries its reference-conditioning contract. The picker is suitable for standalone text-to-image sizing, not as a substitute for the edit encoder's reference latent.
+## Inputs
 
-**This picker is for image generation only.** For actual WAN videos, including TXT2VID and IMG2VID sequences, use the native video-oriented nodes such as `Wan22ImageToVideoLatent` and their explicit frame-length controls. For IMG2IMG, preserve your appropriate VAE encoding / image-conditioning nodes; an empty latent alone does not encode a reference image.
-
-# Safety and limitations
-Video/temporal, audio, 3D, layered, pixel-space, refiner-specific and as-yet-unknown latent formats are not automatically mapped. They produce a clear error instead of incorrectly falling back to an image latent.
-
-This version does not attempt to replace Wan video latent nodes; video formats have frame-count/temporal requirements that the current UI does not expose. New formats can be explicitly integrated when an appropriate native path is available.
-
-# Inputs
-| Input | Default | Notes |
+| Input | Default | Description |
 | --- | --- | --- |
-| `model` (optional) | Not connected | Needed for `Auto`; accepts a ComfyUI `MODEL` / `ModelPatcher` |
-| `resolution` | `1024x1024 (1.0)` | 36 built-in presets, including Essentials-style ratios |
-| `latent_type` | `Auto` | `Auto`, `Standard (SD1.x / SDXL)`, `SD3 / FLUX.1 (16ch)`, `FLUX.2 / MOSS (128ch)` |
-| `orientation` | As selected | As selected, Portrait, Landscape |
-| `batch_size` | 1 | Number of empty latents |
-| `width_override` | 0 | Zero keeps the preset width |
-| `height_override` | 0 | Zero keeps the preset height |
-| `lock_aspect_ratio` | true | If only one dimension is overridden, scale the other |
-| `megapixels_target` | 0 | Zero disables megapixel resizing |
+| `model` *(optional)* | Not connected | ComfyUI `MODEL` / `ModelPatcher`; required when `latent_type` is `Auto`. |
+| `resolution` | `1024x1024 (1.0)` | Select from 36 image resolution presets. |
+| `latent_type` | `Auto` | `Auto`, `Standard (SD1.x / SDXL)`, `SD3 / FLUX.1 (16ch)`, or `FLUX.2 / MOSS (128ch)`. |
+| `orientation` | `As selected` | Keep the preset's orientation, force `Portrait`, or force `Landscape`. |
+| `batch_size` | `1` | Number of images in the empty latent batch. |
+| `width_override` | `0` | Override width in pixels; `0` uses the preset width. |
+| `height_override` | `0` | Override height in pixels; `0` uses the preset height. |
+| `lock_aspect_ratio` | `true` | With one size override, adjust the other dimension to retain the preset ratio. |
+| `megapixels_target` | `0.0` | Scale to an approximate megapixel target; `0` disables scaling. |
 
-Standard size calculation rounds to multiples of 16. The 64-channel models align to 32. If both width/height overrides are set, they take priority over the ratio lock; the megapixel target (when enabled) scales the resulting aspect ratio.
+If both size overrides are set, they take precedence over the aspect-ratio lock. When enabled, `megapixels_target` scales the selected aspect ratio after the overrides. Final dimensions are normally rounded to multiples of **16 pixels**; Qwen Image 2.1, Hunyuan Image 2.1, and WAN 2.2 TI2V 5B use **32-pixel alignment**. The `width` and `height` outputs always report the final dimensions.
 
-# Outputs
-| Output | Type | Purpose |
+## Outputs
+
+| Output | Type | Description |
 | --- | --- | --- |
-| `LATENT` | LATENT | Empty native-format image latent |
-| `width` | INT | Final pixel width |
-| `height` | INT | Final pixel height |
-| `aspect_ratio` | FLOAT | Final width divided by height |
-| `megapixels` | FLOAT | Final image megapixels |
+| `LATENT` | `LATENT` | Empty latent for the selected or detected image architecture. |
+| `width` | `INT` | Final width in pixels. |
+| `height` | `INT` | Final height in pixels. |
+| `aspect_ratio` | `FLOAT` | Final width divided by height. |
+| `megapixels` | `FLOAT` | Final pixel count in megapixels. |
 
-# Compatibility
-No external Python package dependencies or web assets are added. All latent generation and conversion are delegated to installed ComfyUI code. A sufficiently recent ComfyUI is required for FLUX.2, Qwen Image 2.1 and Hunyuan Image 2.1.
+## Notes and limitations
 
-# Sources
-- [cubiq / ComfyUI_essentials — Empty Latent Size Picker implementation](https://github.com/cubiq/ComfyUI_essentials/blob/main/misc.py)
-- [ComfyUI — Native Empty Latent Image (`nodes.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py)
-- [ComfyUI — Native SD3 empty latent (`nodes_sd3.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_sd3.py)
-- [ComfyUI — Native FLUX.2 empty latent (`nodes_flux.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_flux.py)
-- [ComfyUI — Native empty-latent adjustment (`comfy/sample.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/sample.py)
-- [ComfyUI — Latent formats, channel counts and compression ratios](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/latent_formats.py)
-- [ComfyUI — Supported model mappings](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/supported_models.py)
-- [ComfyUI — Native Qwen Image 2.1 encoder/latent](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_qwen.py)
-- [ComfyUI — Official MOSS-Image TXT2IMG template](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_moss_image_t2i.json)
-- [VicNodes — Module auto-loading convention](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/__init__.py)
+- **Image generation only.** WAN support is intentionally limited to **one frame per image**; there is no `length` widget. For TXT2VID or IMG2VID, use native video nodes such as `Wan22ImageToVideoLatent` with explicit frame-length controls.
+- **IMG2IMG and editing.** An empty latent does not encode a source image. Keep the relevant VAE encoding or image-conditioning steps. For Qwen Image 2.1 reference-based editing, use the native `TextEncodeQwenImage21` reference latent instead of replacing it with this picker.
+- **Unknown formats.** Unsupported temporal formats (other than the WAN single-image paths above), audio, 3D, layered, pixel-space, and refiner-specific latents are not mapped automatically. The node reports an error rather than guessing an incompatible latent layout.
+- **Manual selection.** If a `MODEL` is connected, manual `latent_type` settings are validated against the detected model profile.
 
-# License
-See [LICENSE](LICENSE).
+## Sources
+
+- [cubiq / ComfyUI_essentials — original Empty Latent Size Picker](https://github.com/cubiq/ComfyUI_essentials/blob/main/misc.py)
+- [ComfyUI — standard `EmptyLatentImage`](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py)
+- [ComfyUI — native SD3 empty latent](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_sd3.py)
+- [ComfyUI — native FLUX.2 empty latent](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_flux.py)
+- [ComfyUI — native WAN latent nodes](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_wan.py)
+- [ComfyUI — native empty-latent adjustment](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/sample.py)
+- [ComfyUI — latent formats and compression ratios](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/latent_formats.py)
+- [ComfyUI — supported model mappings](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/supported_models.py)
+- [ComfyUI — Qwen Image 2.1 encoding and latent handling](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_qwen.py)
+- [ComfyUI — official MOSS-Image TXT2IMG Workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_moss_image_t2i.json)
+- [VicNodes — module loading](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/__init__.py)
+
+## License
+
+See the [VicNodes LICENSE](../../LICENSE).

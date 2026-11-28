@@ -1,198 +1,115 @@
 <div align="center">
 
-# ComfyUI Keyword Wildcard Processor
-**Custom node for Wildcard.**
+# Keyword Wildcard Processor
 
-![Wildcard Screenshot](./images/main.png)
+**Reusable wildcard templates with keyword substitution, powered by ComfyUI Impact Pack.**
+
+![Keyword Wildcard Processor Workflow](./images/main.png)
+
 </div>
 
-A custom node for ComfyUI that processes Wildcards through the ComfyUI Impact Pack engine and adds a reusable `<keyword>` placeholder to Wildcard templates.
-
-It is useful when the scene should remain inside a Wildcard file while a specific subject, age, outfit, product, character description, or other variable is supplied directly in the Workflow.
+**Keyword Wildcard Processor** expands Impact Pack wildcards and replaces `<keyword>` placeholders with text supplied in the node. This keeps scene templates reusable while letting you change a subject, outfit, product, or other detail directly in your Workflow.
 
 ## Latest release
+
 ### 1.0
-Added
-- Initial commit
+- Initial commit.
 
 ## Features
-- Uses the same `impact.wildcards.process` engine as the Impact Pack.
-- Accepts regular text, `__wildcards__`, or both in the same prompt.
-- Replaces every `<keyword>` occurrence after Wildcard expansion.
-- Provides a read-only preview of the final processed prompt.
+
+- Processes plain prompts, `__wildcard__` tokens, or a combination of both using Impact Pack's `impact.wildcards.process` engine.
+- Replaces every `<keyword>` placeholder **after** wildcard expansion, regardless of capitalization.
+- Provides a wildcard selector that appends the selected token to the `prompt` field.
+- Discovers `.txt` wildcard files, including files in nested directories.
+- Shows the most recently processed text in a read-only preview.
 - Supports ComfyUI's native seed controls: `fixed`, `randomize`, `increment`, and `decrement`.
-- Automatically discovers the Impact Pack `custom_wildcards` directory.
-- Includes a Wildcard selector that inserts `__wildcard_name__` into the prompt field.
-- Supports Wildcard files inside nested folders.
-- Requires no additional Python packages.
 
-## Requirements
-- [ComfyUI](https://github.com/comfyanonymous/ComfyUI).
-- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) installed and enabled.
+## Requirements and installation
 
-This node depends on the Impact Pack Wildcard engine. It does not implement a separate Wildcard parser.
+- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) (required for wildcard processing).
 
 ## Quick start
-Create a Wildcard file in the Impact Pack Wildcard directory:
 
-```text
-ComfyUI/custom_nodes/comfyui-impact-pack/custom_wildcards/casual_cafe.txt
-```
+1. Create a Wildcard file in the Impact Pack Wildcard directory (or copy the included [`examples/casual_cafe.txt`](./examples/casual_cafe.txt)):
 
-Add one prompt option per line. For example:
+   ```text
+   ComfyUI/custom_nodes/comfyui-impact-pack/custom_wildcards/casual_cafe.txt
+   ```
 
-```text
-This is an image of a <keyword>, a beautiful detailed photograph, standing in an empty cafe. Warm early morning sunlight streams through large windows, casting long golden shadows across the floor. The person looks directly at the viewer with a warm smile, showing teeth. Soft cinematic lighting, warm color palette, natural skin tones.
-```
+2. Put one prompt variation on each line. For example:
 
-Configure the node:
+   ```text
+   This is an image of a <keyword> standing in an empty cafe, with warm morning light.
+   ```
 
-```text
-prompt:  __casual_cafe__
-keyword: 20-year-old man
-```
+3. Configure the node:
 
-Processed result:
+   ```text
+   prompt:  __casual_cafe__
+   keyword: 20-year-old man
+   ```
 
-```text
-This is an image of a 20-year-old man, a beautiful detailed photograph, standing in an empty cafe. Warm early morning sunlight streams through large windows, casting long golden shadows across the floor. The person looks directly at the viewer with a warm smile, showing teeth. Soft cinematic lighting, warm color palette, natural skin tones.
-```
+4. Queue the Workflow. The processed text will contain the selected wildcard variation with `<keyword>` replaced:
 
-Connect the `processed text` output to any node that accepts a `STRING`, such as a text-encoding or prompt-processing node.
+   ```text
+   This is an image of a 20-year-old man standing in an empty cafe, with warm morning light.
+   ```
+
+Connect **`processed text`** (`STRING`) to a text encoder or another node that accepts string input. You can also add ordinary text before or after wildcard tokens in the same `prompt`.
 
 ## Node fields
+
 | Field | Description |
 |---|---|
-| `prompt` | Free-form prompt. It can contain plain text, one or more `__wildcards__`, or no Wildcard at all. |
-| `processed_text` | Read-only preview of the final text produced during the latest execution. |
-| `seed` | Seed passed to the Impact Pack Wildcard engine. |
-| `control_after_generate` | Native ComfyUI seed behavior: `fixed`, `randomize`, `increment`, or `decrement`. |
-| `wildcard_selector` | Lists `.txt` files from the Impact Pack `custom_wildcards` directory and inserts the selected token into `prompt`. |
-| `keyword` | Text used to replace every `<keyword>` occurrence after Wildcard processing. Leading and trailing spaces are removed. |
+| `prompt` | Multiline text containing a plain prompt, wildcard tokens, or both. |
+| `processed_text` | Read-only preview of the result from the latest execution. |
+| `seed` | Seed passed to the Impact Pack wildcard engine. |
+| `control_after_generate` | Native seed behavior: `fixed`, `randomize`, `increment`, or `decrement`. |
+| `wildcard_selector` | Lists available `.txt` wildcards and appends the selected `__name__` token to `prompt`; the selector then returns to `Select Wildcard`. |
+| `keyword` | Replaces all `<keyword>` placeholders after wildcard processing. Leading and trailing whitespace is trimmed. |
 
-## Wildcard syntax
-A Wildcard is referenced by its file name between two pairs of underscores:
+**Output:** `processed text` (`STRING`).
+
+## Wildcard syntax and keyword replacement
+
+Reference a wildcard file by enclosing its name in double underscores:
 
 ```text
 __casual_cafe__
 ```
 
-For this file:
+The token above resolves to `custom_wildcards/casual_cafe.txt`. Subfolders are supported; for example, `custom_wildcards/people/portrait.txt` becomes `__people/portrait__`. File names are normalized to lowercase, with spaces converted to hyphens.
+
+The keyword replacement is case-insensitive: `<keyword>`, `<KEYWORD>`, and `<Keyword>` all work. Every occurrence is replaced:
 
 ```text
-custom_wildcards/casual_cafe.txt
+Prompt:  A <keyword> standing beside another <keyword>.
+Keyword: red robot
+Result:  A red robot standing beside another red robot.
 ```
 
-Each non-empty line in the file can be selected by the Impact Pack Wildcard engine according to the current seed.
-
-Nested folders are supported. For example:
-
-```text
-custom_wildcards/people/casual_cafe.txt
-```
-
-File names are normalized in the same style used by the Impact Pack: spaces become hyphens and names are displayed in lowercase.
-
-## Keyword templates
-The replacement is case-insensitive, so `<keyword>`, `<KEYWORD>`, and `<Keyword>` are treated as the same placeholder.
-
-Every occurrence is replaced:
-
-```text
-A <keyword> standing beside another <keyword>.
-```
-
-With:
-
-```text
-keyword: red robot
-```
-
-Result:
-
-```text
-A red robot standing beside another red robot.
-```
-
-When the `keyword` field is empty, the replacement step is skipped. A literal `<keyword>` already present in the prompt therefore remains unchanged.
-
-## Seed behavior
-The node exposes the standard ComfyUI seed control attached to the `seed` field.
-
-| Mode | Behavior |
-|---|---|
-| `fixed` | Keeps the current seed after generation. |
-| `randomize` | Chooses a new seed for the next generation. |
-| `increment` | Adds one to the seed after generation. |
-| `decrement` | Subtracts one from the seed after generation. |
-
-The selected Wildcard line is determined by the Impact Pack engine using this seed.
-
-## Wildcard selector
-The selector searches for the Impact Pack installation instead of assuming a fixed ComfyUI path. It checks the configured `custom_wildcards` directory and compatible Impact Pack installations found under `custom_nodes`.
-
-After adding, renaming, or moving wildcard files, reload the ComfyUI page or restart ComfyUI. When necessary, also use **Impact: Refresh Wildcard** from the ComfyUI Edit menu.
-
-## Plain prompts
-Wildcards are optional. The node also works as a normal prompt processor:
-
-A prompt without Wildcards and without `<keyword>` passes through the Impact Pack processor normally.
-
-## Example project structure
-```text
-ComfyUI/
-└── custom_nodes/
-    ├── comfyui-impact-pack/
-    │   └── custom_wildcards/
-    │       ├── casual_cafe.txt
-    │       └── people/
-    │           └── portrait.txt
-    └── comfyui-keyword-wildcard-processor/
-        ├── __init__.py
-        ├── keyword_wildcard_processor.py
-		├── LICENCE
-        ├── README.md
-        ├── examples/
-        │   └── casual_cafe.txt
-        └── web/
-            └── keyword_wildcard_processor.js
-```
+If `keyword` is empty, the replacement step is skipped and literal `<keyword>` text remains in the processed prompt. Wildcards are optional; plain prompts are still processed through the same Impact Pack engine.
 
 ## Troubleshooting
 
-### The node does not appear
-- Confirm that the folder is directly inside `ComfyUI/custom_nodes/`.
-- Check that the folder contains `__init__.py`.
-- Restart ComfyUI completely.
-- Review the terminal output for import errors.
+| Issue | What to check |
+|---|---|
+| Node does not appear | Confirm VicNodes is installed and its central loader discovers `modules/keyword_wildcard_processor/`. Restart ComfyUI and inspect the terminal for import errors. |
+| Wildcard selector is empty | Check that Impact Pack is enabled and `.txt` files exist in its `custom_wildcards` directory. Reload ComfyUI, or use **Edit > Impact: Refresh Wildcard** when applicable. |
+| Selecting a wildcard does not insert text | Check that the VicNodes root `__init__.py` exposes `WEB_DIRECTORY = "./web"`, then restart ComfyUI and refresh the browser. |
+| `processed_text` does not update | Queue the Workflow; the preview is updated when the node executes. |
+| `<keyword>` remains in the output | Provide a nonempty value in `keyword` and check the angle-bracket placeholder spelling. |
 
-### The selector is empty
-- Confirm that ComfyUI Impact Pack is installed and enabled.
-- Confirm that Wildcard files use the `.txt` extension.
-- Place them in the Impact Pack `custom_wildcards` directory.
-- Reload the page or restart ComfyUI.
-- Run **Impact: Refresh Wildcard** when the Impact Pack has cached an older list.
+## Compatibility
 
-### `<keyword>` appears in the final prompt
-- Fill in the `keyword` field.
-- Confirm that the template uses `<keyword>` with angle brackets.
-- Remember that an empty keyword intentionally skips replacement.
+The module uses Impact Pack's internal `impact.wildcards.process` API rather than its own wildcard parser. Changes to that API in future Impact Pack releases may require a compatibility update.
 
-### The processed preview does not update
-The `processed_text` field updates after the node executes. Queue the workflow and confirm that the node is part of the executed graph.
+## Sources
 
-## Updating
-From the custom node directory:
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI) - Core node system, Workflow execution, and native seed controls.
+- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) - Wildcard processing engine used by this module. Thanks to its maintainers and contributors.
+- [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) - `Display Any (rgthree)` node used in the example screenshot only.
 
-```bash
-cd ComfyUI/custom_nodes/comfyui-keyword-wildcard-processor
-git pull
-```
+## License
 
-Restart ComfyUI after updating.
-
-## Compatibility note
-This project calls the Impact Pack's internal `impact.wildcards.process` function to preserve its Wildcard behavior. A future Impact Pack update that changes that internal API may require a corresponding update to this node.
-
-## Acknowledgements
-This project relies on the Wildcard processing engine provided by ComfyUI Impact Pack. ComfyUI and ComfyUI Impact Pack are separate projects owned and maintained by their respective contributors.
+See the [VicNodes LICENSE](../../LICENSE).

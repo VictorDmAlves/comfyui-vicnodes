@@ -1,56 +1,64 @@
 <div align="center">
 
-# ComfyUI VicNodes
+# VicNodes
+
 **A custom collection of practical and useful nodes for ComfyUI.**
 
-![VicNodes Screenshot](./images/main.png)
+![VicNodes Workflow](./images/main.png)
+Currently, this package is ~150MB in size and is loading with 0.1 to 0.2 seconds at my end.
+
 </div>
+
+## About
 
 In simple terms, this `custom_node` is a collection of all the nodes I have created so far, with the help of ChatGPT Pro.
 
-These nodes have been developed and tested across various scenarios, designed to be fast, dynamic, and easy to update and use. I even paid attention to how fast it loads when opening ComfyUI; I made a real point of optimizing it as much as possible.
+These nodes have been developed and tested across various scenarios, designed to be fast, dynamic, and easy to update and use. I made a real point of optimizing it as much as possible.
 
-The goal of these nodes was to replace those created by authors who, often, do not update their projects in line with the release of new models; furthermore, since these are custom nodes, I was able to adapt them to my own Workflows, making them more useful and with new features that I like.
+The goal of these nodes was to replace those created by authors who, often, do not update their projects in line with the release of new models; furthermore, since these are tailored made custom nodes, I was able to adapt them to my own Workflows, making them more useful and with new features that I like.
 
-Due to the limitations of my machine, I only consider updates for models that I am currently able to run. Of course, feel free to fork the project and make your own updates.
-
-Currently, this package is ~100MB in size and is loading with ~0.2 seconds at my end.
-
-<!-- Nodes that include additional settings can be accessed via the menu `ComfyUI > Settings > OTHER > VicNodes` (none til this present moment). -->
-
-This are the nodes created and compiled into this collection so far; to understand what each node does, consult the links below:
-- [ComfyUI Hybrid Sampler](./modules/hybrid_sampler).
-- [ComfyUI Keyword Wildcard Processor](./modules/keyword_wildcard_processor).
-- [ComfyUI Load Multi Image](./modules/load_multi_image).
-- [ComfyUI MOSS Smart Sampler](./modules/moss_smart_sampler).
-- [ComfyUI Ollama Bridge](./modules/ollama_bridge).
-- [ComfyUI Persistent Save Image](./modules/persistent_save_image).
-- [ComfyUI Spatial LoRA](./modules/spatial_lora).
-- [ComfyUI Flux Klein Text Encode](./modules/flux_klein_text_encode).
-- [ComfyUI Visual Compare](./modules/visual_compare).
-- [ComfyUI Krea2 Smart Sampler](./modules/krea2_smart_sampler).
-- [ComfyUI Unified Model Loader](./modules/unified_model_loader).
-- [ComfyUI Experiment Studio](./modules/experiment_studio).
-- [ComfyUI Style String Injector](./modules/style_string_injector).
-- [ComfyUI Latent Size Picker](./modules/latent_size_picker).
-- [ComfyUI VAE Encode Resize](./modules/vae_encode_resize).
-- [ComfyUI Smart Tile Upscaler](./modules/smart_tile_upscaler).
-- [ComfyUI Fast Groups Control](./modules/fast_groups_control).
-- [ComfyUI Video Tools](./modules/video_tools).
-- [ComfyUI Node Follow Path](./modules/node_follow_path).
+Due to the limitations of my machine, I only consider updates for models that I am currently able to use and train. Of course, feel free to fork the project and make your own updates.
 
 This package is used in all my [Workflows](https://github.com/VictorDmAlves/comfyui-workflows) that have a "+" symbol at the end of their name. These are Workflows I’ve been using for years, constantly adapted and always highly practical and efficient.
 
-## Latest release
-### 1.1.4
-- Add the ComfyUI Node Follow Path node.
+This are the nodes created and compiled into this collection so far; to understand what each node does, consult the links below:
+- [Hybrid Sampler](./modules/hybrid_sampler) (v1.0).
+- [Keyword Wildcard Processor](./modules/keyword_wildcard_processor) (v1.0).
+- [Load Multi Image](./modules/load_multi_image) (v1.0.8).
+- [MOSS Smart Sampler](./modules/moss_smart_sampler) (v1.2.0).
+- [Ollama Bridge](./modules/ollama_bridge) (v1.0.5).
+- [Persistent Save Image](./modules/persistent_save_image) (v1.1.2).
+- [Spatial LoRA](./modules/spatial_lora) (v0.7.1).
+- [Flux Klein Text Encode](./modules/flux_klein_text_encode) (v1.0).
+- [Visual Compare](./modules/visual_compare) (v1.0).
+- [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
+- [Unified Model Loader](./modules/unified_model_loader) (v1.0).
+- [Experiment Studio](./modules/experiment_studio) (v1.2.2).
+- [Style String Injector](./modules/style_string_injector) (v1.0).
+- [Latent Size Picker](./modules/latent_size_picker) (v1.0).
+- [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
+- [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
+- [Fast Groups Control](./modules/fast_groups_control) (v1.0.1).
+- [Video Tools](./modules/video_tools) (v1.0).
+- [Node Follow Path](./modules/node_follow_path) (v1.0).
+- [Workflow Capture](./modules/workflow_capture) (v0.2.0).
 
-# Installation
+Nodes with versions below 1.0 are experimental or are still in a state of development.
+
+## Latest release
+
+### 1.1.5
+- Big overhaul README revisions across all nodes.
+- Add Workflow Capture module.
+
+## Installation
 
 ### ComfyUI
+
 Open `ComfyUI Manager`, go to `Custom Node Manager`, and search for the name `ComfyUI VicNodes`; install the latest version of it.
 
 ### Git
+
 Open a terminal inside the ComfyUI `custom_nodes` directory and clone the repository:
 
 ```bash
@@ -59,15 +67,19 @@ git clone https://github.com/VictorDmAlves/comfyui-vicnodes.git
 ```
 
 ### ZIP
+
 1. Download the repository as a ZIP file.
 2. Extract it into `ComfyUI/custom_nodes/`.
 3. Make sure the final structure is not nested twice.
 
-Restart ComfyUI.
+### Node location
+
+Make sure to restart your ComfyUI first.
 
 You can find the nodes via the following path:
 - `Nodes>Comfy Nodes>VicNodes`
 - `Nodes>Extensions>VicNodes`
 
 ## License
+
 See [LICENSE](LICENSE).

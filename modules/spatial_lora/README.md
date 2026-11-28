@@ -1,120 +1,112 @@
 <div align="center">
 
-# ComfyUI Spatial LoRA
-**Custom node for multiple LoRAs.**
+# Spatial LoRA
 
-![ComfyUI Spatial LoRA overview](./images/hero.png)
+**Regional multi-LoRA control for ComfyUI.**
+
+![Spatial LoRA Workflow](./images/main.png)
+
 </div>
 
-Apply **up to three different LoRAs to selected areas of the same image** using one ComfyUI node. Draw bounding boxes, preview feather and overlap, and keep your usual sampler and prompt workflow.
+Apply **up to three different LoRAs to selected regions of the same image**, using one node and a visual editor. Spatial LoRA works with your existing prompt, sampler, and VAE setup, for both TXT2IMG and IMG2IMG.
 
-> **Experimental — currently supports native Z-Image Turbo (NextDiT) only.** Spatial masking limits direct LoRA contributions; complete identity isolation is not guaranteed.
+> **Current stable backend:** native **Z-Image Turbo (NextDiT)**. Spatial masking limits direct LoRA contributions, but does not guarantee complete identity isolation.
 
 ## Latest release
+
 ### v0.7.1
-Added:
-- Project initial commit
-- Visual editor with drag, resize, snap, feather preview, and overlap warnings
-- Optional linked `reference_image` for easier IMG2IMG region placement
+- Unified **Spatial LoRA | Multi LoRA** node with three independently configurable regions.
+- Visual editor with drag, resize, snap, feather preview, and overlap warnings.
+- Optional `reference_image` input to display a connected image in the editor.
+- Color mask preview, individual mask outputs, and terminal diagnostics.
 
-Update:
-- Unified **Spatial LoRA | Multi LoRA** node with up to three(3) independent regions
-- Terminal diagnostics for model backend, regions, coverage, and hook lifecycle
+## WIP — Model compatibility
 
-## WIP — The future of the project
-The `auto` backend detects a **supported** architecture; it does not automatically make other models compatible. The list below tracks future implementations:
-- [x] **Z-Image Turbo** — native NextDiT (`.safetensors`)
-- [ ] FLUX
+The `auto` setting identifies an **implemented** backend; it does not add support for other architectures automatically.
+
+- [x] **Z-Image Turbo** — native NextDiT
 - [ ] FLUX Klein
 - [ ] Krea 2
 - [ ] MOSS
-- [ ] Qwen
-
-Unfortunately, the models I’ve selected are based on the limitations of my own machine (in terms of what I’m able to run), but please feel free to fork the project and add your own compatibility options; I’ll be working on my own regardless.
+- [ ] Qwen 2.1
 
 ## Features
-- **One node, multiple identities:** select up to three compatible character LoRAs, each with its own strength and region
-- **Spatial Editor:** move and resize boxes, enable snap, preview individual masks and feather, and see overlap warnings
-- **Reference image:** connect `Load Image` to `reference_image`, or choose a file directly inside the editor
-- **Flexible workflows:** supports TXT2IMG and IMG2IMG; outputs `MODEL`, a color preview and three individual masks
-- **Useful logs:** `INFO` diagnostics by default, optional `DEBUG` via `SPATIAL_LORA_LOG_LEVEL=DEBUG`
+
+- **Three regional LoRAs:** assign one LoRA and strength to each active region.
+- **Spatial Editor:** draw, move, resize, and label BBoxes; adjust feather and snap; inspect overlap.
+- **Reference image:** link a `Load Image` output or load an image manually inside the editor. This is a positioning guide, **not** conditioning.
+- **Useful outputs:** `MODEL`, a colored `preview` image, and `mask_1`, `mask_2`, `mask_3`.
+- **Diagnostics:** backend, resolution, region coverage, overlap warnings, and hook lifecycle in terminal logs. Optional `DEBUG` level through `SPATIAL_LORA_LOG_LEVEL`.
 
 ## Requirements
-- ComfyUI with a **native Z-Image Turbo NextDiT** diffusion model (not GGUF or Nunchaku; at least for now)
-- Compatible `.safetensors` LoRAs. Text-encoder weights are **not** applied by this node
-- No extra Python dependencies beyond those already required by the supported ComfyUI installation
 
-**Example Workflows** also contain separate custom nodes (see [workflows/README.md](workflows/README.md)); those are optional and not plugin requirements.
+- A native **Z-Image Turbo NextDiT** diffusion model and compatible `.safetensors` LoRAs.
+- No additional Python packages required beyond the supported ComfyUI environment.
+
+GGUF, Nunchaku, and other model architectures are **not supported** by this stable backend. Text-encoder LoRA weights are **not applied** by Spatial LoRA.
 
 ## Quick start
-![Spatial LoRA quick connections](./images/quick-setup.png)
 
-1. Connect `Load Diffusion Model` → **Spatial LoRA | Multi LoRA** → your sampler
-2. Connect `width` and `height` from the same latent-size node used by the sampler (optional; you can still select values ​​for these) 
-3. Select your LoRAs, then click **Open Spatial Editor** to place the regions and set feather/strength
-4. For IMG2IMG, optionally connect your `Load Image` to **reference_image** for automatic visual alignment
-5. Use `preview` → `Preview Image` to inspect region coverage. Include LoRA trigger words in the prompt when applicable
+![Quick start image](./images/quick-setup.png)
 
-**Tip:** Non-overlapping regions generally make identity separation easier. Overlap is allowed, and snap can help avoid accidental intersections
+1. Connect **Load Diffusion Model → Spatial LoRA | Multi LoRA → Sampler**.
+2. Connect `width` and `height` from the same latent-size node used for generation, or set them manually.
+3. Choose up to three LoRAs and adjust their strengths (default `1.0`).
+4. Click **Open Spatial Editor** to place the regions, adjust feather, and apply the changes.
+5. Connect `preview` to **Preview Image** to inspect the regions, if desired.
+6. For IMG2IMG, optionally connect `Load Image` to `reference_image` to display it in the editor.
 
-## Examples with Z-Image Turbo
+Include LoRA trigger words in your prompt when required. Non-overlapping BBoxes generally help reduce identity bleed; overlap remains allowed.
 
-### TXT2IMG — One character LoRA
-![TXT2IMG comparison with one LoRA](./images/txt2img-one-lora.png)
+## Node reference
 
-### TXT2IMG — Two character LoRAs
-![TXT2IMG comparison with two LoRAs](./images/txt2img-two-loras.png)
-
-### IMG2IMG — One character LoRA
-![IMG2IMG comparison with one LoRA](./images/img2img-one-lora.png)
-
-### IMG2IMG — Two character LoRAs
-![IMG2IMG comparison with two LoRAs](./images/img2img-two-loras.png)
-
-These are **illustrative examples supplied by me**, not a benchmark. Performance depends on the LoRA training data, prompt, image layout and denoise settings. The masks control direct regional LoRA contributions; attention-based identity bleed can still occur. See my notes in [docs/Examples.md](./docs/Examples.md).
-
-## Workflow overview
-![Workflow overview](./images/zimage-overview.svg)
-Spatial LoRA integrates directly into your existing ComfyUI Workflow, without requiring a separate sampler or additional generation passes.
-
-Connect your diffusion model to the `Spatial LoRA | Multi LoRA node`, then send its MODEL output to your sampler. Link the image dimensions from your latent-size node to keep the spatial regions accurately aligned.
-
-Your existing text encoding, conditioning, and VAE setup remain unchanged. Simply select your LoRAs, open the `Spatial Editor`, and define where each one should be applied.
-
-## Example Workflows
-Ready-to-configure JSON files are included in [workflows/](./workflows/):
-- [Z-Image Turbo Spatial TXT2IMG](./workflows/)
-- [Z-Image Turbo Spatial IMG2IMG](./workflows/)
-
-Load them into ComfyUI and select your **own** model files, LoRAs, and prompt. Both templates intentionally start without a selected LoRA. For the IMG2IMG Workflow, see [workflows/assets/example.png](./workflows/assets/example.png) and the setup note for a quick explanation.
-
-## Node fields
 | Field | Purpose |
 | --- | --- |
-| `model` | Native supported diffusion model |
-| `width`, `height` | Final output dimensions (link from latent-size node) |
-| `backend` | `auto` or `zimage_nextdit` |
-| `lora_1..3`, `strength_1..3` | LoRA and intensity for each numbered region |
-| `reference_image` | Optional editor-only visual reference; not image conditioning |
-| `preview`, `mask_1..3` | Output previews for inspection/debugging |
+| `model` | Diffusion model input. |
+| `reference_image` | Optional editor-only image reference; does not condition the model. |
+| `width`, `height` | Spatial canvas and mask resolution. |
+| `backend` | `auto` or `zimage_nextdit` in the stable version. |
+| `lora_1`–`lora_3` | LoRA file assigned to each region. |
+| `strength_1`–`strength_3` | Independent LoRA strengths, default `1.0`. |
+| `Open Spatial Editor` | Open the visual BBox editor. |
+| `model` (output) | Model with regional LoRA application. |
+| `preview` (output) | Combined color preview of the masks. |
+| `mask_1`–`mask_3` (outputs) | Individual masks for inspection and debugging. |
+
+## Examples
+
+### Using Z-Image Turbo
+
+<div align="center">
+
+![Result image](./images/result.png)
+
+</div>
+
+The module also includes visual comparisons of regional LoRA behavior. These are illustrative examples, not a benchmark; results depend on prompt, seed, LoRA training, image composition, and denoising settings.
+
+See the folder [Examples](./examples/) to see infographics with examples.
 
 ## Troubleshooting
-- **Unsupported backend:** check that your diffusion model is native Z-Image Turbo NextDiT; `auto` supports only implemented backends
-- **Wrong region placement:** confirm that `width` / `height` match the sampling resolution; reopen the editor after changing dimensions
-- **LoRA not applied:** assign a LoRA to an enabled region and check its strength and trigger word
-- **Identity bleed:** reduce overlap, verify masks, and compare with a fixed seed. Perfect separation is not guaranteed
-- **Editor changes not visible:** restart ComfyUI and hard-refresh the browser
 
-## Updating
-Run `git pull` inside the plugin folder (if installed with Git), or replace the plugin folder with the newer ZIP. Restart ComfyUI afterwards.
+| Issue | Suggested check |
+| --- | --- |
+| Unsupported backend | Confirm that the loaded diffusion model is native Z-Image Turbo NextDiT. |
+| Wrong region placement | Match `width` and `height` to the actual latent resolution; reopen the editor after changing it. |
+| LoRA has no visible effect | Check whether its region is enabled, its strength is nonzero, and any trigger word is present. |
+| Identity bleed | Inspect mask overlap and feather, and compare with a fixed seed. Complete isolation is not guaranteed. |
+| Editor looks outdated | Restart ComfyUI and hard-refresh your browser. |
 
-Remember to back-up important Workflows before larger version upgrades.
+## Sources
 
-## Compatibility note
-Current support is specific to native Z-Image Turbo **NextDiT** projections. The `auto` option selects only a backend that is already implemented. GGUF, Nunchaku, FLUX, Qwen and other architectures are **not** supported yet.
+- [ComfyUI](https://github.com/comfyanonymous/ComfyUI) — node framework and execution environment.
+- [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) — currently supported diffusion-model family.
+- Other custom nodes used in the example Workflows belong to their respective original authors and maintainers.
 
 ## Acknowledgements
-Built for the ComfyUI ecosystem. The demonstration images and workflows were prepared by me. Model and `custom_node` dependencies in the Workflow examples belong to their respective maintainers.
+
+Built for the ComfyUI ecosystem. Thanks to the ComfyUI and Z-Image contributors and the maintainers of compatible workflow tools. The screenshots and demonstration examples were prepared for this project.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

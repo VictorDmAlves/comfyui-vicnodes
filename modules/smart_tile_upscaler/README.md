@@ -1,123 +1,134 @@
 <div align="center">
 
-# ComfyUI Smart Tile Upscaler
-**Further enhance the quality of your upscaling with Tile method and SeedVR2.**
+# Smart Tile Upscaler
 
-![Smart Tile Upscaler Screenshot](./images/main.png)
+**Flexible tile preparation and seamless image reconstruction for ComfyUI.**
+
+![Smart Tile Upscaler Workflow](./images/main.png)
+
 </div>
 
-Smart Tile Upscaler is a flexible, two-node tiling and image reconstruction system for ComfyUI, designed to simplify high-resolution image enhancement Workflows using external upscalers such as SeedVR2.
+**Smart Tile Upscaler** simplifies tile-based image enhancement with two nodes: one prepares overlapping tiles, and the other reconstructs the processed image. Designed and tested for use with **SeedVR2**, it also works as a preparation-and-reassembly pipeline around compatible external image processors.
 
-Instead of relying on multiple nodes to resize, split, overlap, process, and reconstruct an image, Smart Tile Upscaler consolidates the entire tiling pipeline into two dedicated nodes.
+The module **does not perform AI upscaling itself**. Your chosen upscaler processes each tile; Smart Tile Upscaler handles the resizing, tile geometry, preview gallery, and final assembly.
 
-# Why Smart Tile Upscaler?
-Processing large images can be demanding on GPU memory, especially when using advanced AI upscaling models. By splitting an image into smaller, manageable regions, Smart Tile Upscaler enables high-resolution enhancement while giving users greater control over how each region is processed.
+## Latest release
 
-The system is designed to work alongside existing upscalers rather than replace them. SeedVR2 handles the actual image enhancement, while Smart Tile Upscaler takes care of everything before and after it.
+### 1.0
+- Initial commit.
 
-With customizable tile grids, overlap control, multiple preview modes, automatic reconstruction, and flexible blending options, the goal is simple: less workflow complexity, greater flexibility, and high-quality results.
+## Nodes
 
->Recommended Workflow: For the best results, consider using a second sampling pass to refine image details before applying Tile Upscaling with SeedVR2. This step is optional when the source image already has sufficient resolution and visual quality.
-
-# Nodes
-| Node | ID | Purpose |
+| Node | Internal ID | Purpose |
 |---|---|---|
-| **Smart Tile \| Prepare** | `VicSmartTilePrepare` | Upscale input, create overlapping tiles, and emit an **IMAGE list**, reconstruction metadata, and a **clickable clean tile-preview IMAGE list** |
-| **Smart Tile \| Reassemble** | `VicSmartTileReassemble` | Receive the processed IMAGE list plus metadata; resize, blend and reconstruct the full image |
+| **Smart Tile \| Prepare** | `VicSmartTilePrepare` | Upscale and split an image into overlapping tiles; output an ordered `IMAGE` list, reconstruction metadata, and a preview gallery. |
+| **Smart Tile \| Reassemble** | `VicSmartTileReassemble` | Resize, align, blend, and reconstruct the processed tiles using the metadata from Prepare. |
 
-# Wiring
+## Workflow
 
 ```text
-VAE Decode / second sampler (IMAGE)
-         |
-         v
-Smart Tile | Prepare ---- preview (IMAGE LIST) ----> Preview Image [clickable gallery]
-         |                
-         |-- tiles (IMAGE LIST) --> SeedVR2 Video Upscaler (image)
-         |                                     |
-         |                                     v
-         |                             processed IMAGE LIST
-         |                                     |
-         |-- tile_info (VIC_TILE_INFO) --------+---> Smart Tile | Reassemble
-                                                    |
-                                                    v
-                                               Save Image
+Input image
+    |
+    v
+Smart Tile | Prepare
+    |-- tiles (IMAGE list) --> SeedVR2 Video Upscaler --+--> Smart Tile | Reassemble --> Save Image
+    |                                                  |
+    |-- tile_info (VIC_TILE_INFO) -----------------------+
+    |
+    +-- preview (IMAGE list) --> Preview Image
 ```
 
-**Recommended input Workflow:** For best detail, it is generally recommended to **use a second sampler/refinement pass before Smart Tile + SeedVR2** (typically after your first generation pass and before its VAE Decode feeds Prepare). If the input image is **already sufficiently large and high quality**, this extra sampler is **optional**: connect the high-quality image directly to Prepare. An extra pass is not a prerequisite for the nodes to work.
+Connect the **VAE** and **DiT** loaders directly to SeedVR2 as usual. The preview output is optional and does not affect the images sent for processing.
 
-**Important:** Feed `tiles` directly into the SeedVR2 input. Feed its `IMAGE` output directly to `Reassemble.tiles`. **Do not** put an Image List to Batch node between these nodes. The list tells ComfyUI to run SeedVR2 **independently for each tile** (one image/frame per execution); sending the whole group as one batch risks temporal interference. Keep tile order unchanged.
+> **Recommended:** Refine your image with a second sampler pass before Smart Tile + SeedVR2 when you want additional detail. This is optional if the source image is already high-resolution and visually clean.
 
-The VAE/DiT loaders connect directly to SeedVR2 and remain independent of these nodes. The SeedVR2 `batch_size=1` setting is recommended for this image-by-image Workflow.
+**Important:** Connect Prepare's `tiles` directly to the SeedVR2 `image` input, and connect SeedVR2's `IMAGE` output to `Reassemble.tiles`. **Do not convert the IMAGE list into a batch.** Each tile should be processed independently, in its original order. For the illustrated SeedVR2 Workflow, `batch_size = 1` is recommended.
 
-# Example with SeedVR2
-![Example with SeedVR2 Screenshot](./images/example.png)
+## Example: Smart Tile + SeedVR2 Workflow
 
-# Default values
-| Smart Tile Prepare | Default |
-|---|---:|
-| `upscale_by` | `2.00` |
-| `upscale_method` | `lanczos` |
-| `rows / cols` | `4 / 4` |
-| `overlap` | `0.10` |
-| `tile_scale` | `0.25` |
-| `tile_resize_method` | `lanczos` |
-| `preview_mode` | `Grid` (clean core-tile gallery) |
-| `layout_mode` (Advanced) | `Preserve full image` |
-| `overlap_x / overlap_y` (Advanced) | `0 / 0` |
+<div align="center">
 
-# Clickable tile preview
-Connect the Prepare **`preview`** output to the normal ComfyUI **Preview Image** node. The preview output is a genuine **IMAGE list**. ComfyUI renders its images as a gallery that you can click to inspect one tile at a time. Tiles are displayed in **row-major order** (top-left to bottom-right), just like the SeedVR2 processing order. The `tiles` output for SeedVR2 and `tile_info` data are not changed by preview settings.
+![Smart Tile Upscaler with SeedVR2 VAE and DiT loaders](./images/example.png)
 
-| `preview_mode` | Images sent to Preview Image |
-|---|---|
-| `Grid` (**default**) | One **core crop per tile**, without overlap margins; useful for inspecting each quadrant alone |
-| `Grid + Overlap` | One **full tile with its overlap area** per image, prior to `tile_scale`; no lines drawn |
-| `Original` | The **whole prepared image**, once per source image, without any guides or marks |
-| `SeedVR2 Input` (**new**) | The **exact smaller tiles** being sent to SeedVR2, after `tile_scale` and `tile_resize_method` |
+</div>
 
-For a 4 × 4 grid, the first, second, and fourth modes show **16 previews** per input image; `Original` shows **1**. No custom frontend extension is required. The output also supports uneven edge dimensions (unlike a single IMAGE batch), which matters with `Preserve full image`.
+## Smart Tile | Prepare
 
-These are **two different resize stages**: first scale the whole image by 2×, then scale each cut tile by 0.25× before SeedVR2. The metadata retains the larger pre-tile-resize coordinates, and the second node uses them for reconstruction.
+The first resize (`upscale_by`) acts on the complete input image. Prepare then divides the resized canvas into overlapping regions and optionally resizes each tile (`tile_scale`) before sending it to the external upscaler. Reconstruction coordinates are preserved independently of this second resize.
 
-# Prepare outputs
-- **tiles** (`IMAGE`, **LIST**): ordered row-first, left-to-right, top-to-bottom; each entry is a **batch of one image**, as SeedVR2 expects.
-- **tile_info** (`VIC_TILE_INFO`): includes the grid, original and prepared sizes, number of input images, exact tile/core rectangles, overlaps and processing order. Do not insert a conversion node.
-- **preview** (`IMAGE`, **LIST**): connect to the stock Preview Image node to see an interactive gallery of **clean, individual images**. `preview_mode` chooses whether those are cores, overlap tiles, original canvas, or the exact SeedVR2 inputs. The preview is not fed back into the upscaler.
-
-# Reassemble settings
 | Setting | Default | Description |
 |---|---|---|
-| `blend_mode` | `feather` | Normalized linear weights across tile fringes; `cosine` has smoother ramps; `legacy` uses sequential Essentials-style fades; `hard` uses the nonoverlapping tile cores |
-| `blend_strength` | `1.00` | Portion of the available fringe used for feathering; 0 effectively hard-cuts for `feather`/`cosine` |
-| `resize_method` | `lanczos` | Resize each SeedVR2 result to exact tile coordinates before assembly |
-| `output_scale` | `1.00` | Optional final resize of the whole assembled image |
-| `color_match` (Advanced) | `off` | Optional conservative overlap mean adjustment; test carefully, because it can shift tones |
-| `color_match_strength` (Advanced) | `0.35` | Strength of the optional color correction |
-| `restore_original_size` (Advanced) | `false` | Resize back to the input size before `upscale_by`; applied before `output_scale` |
+| `upscale_by` | `2.00` | Scale factor applied to the entire image before tiling. |
+| `upscale_method` | `lanczos` | Interpolation used for the initial resize. |
+| `rows` / `cols` | `4` / `4` | Number of tile rows and columns. |
+| `overlap` | `0.10` | Overlap fraction relative to each base tile's dimensions. |
+| `tile_scale` | `0.25` | Resize factor for each tile after splitting. |
+| `tile_resize_method` | `lanczos` | Interpolation used for tile resizing. |
+| `preview_mode` | `Grid` | Choose the images displayed in the preview gallery. |
+| `layout_mode` | `Preserve full image` | Tile placement strategy; see **Layout modes** below. |
+| `overlap_x` / `overlap_y` | `0` / `0` | Optional pixel adjustments to horizontal/vertical overlap. |
 
-# Layout modes
-- `Preserve full image` (**default**): partitions the entire prepared canvas, including odd-width/-height border pixels. Interior tiles may have different sizes; this is safe because they are processed as separate IMAGE list entries.
-- `Essentials compatible`: reproduces the placement formula in ComfyUI Essentials **Image Tile**. For nondivisible image dimensions, the final 0–(cols–1) right pixels and 0–(rows–1) bottom pixels can be discarded, matching the reference. Select this to compare results with your current node chain; select `legacy` in Reassemble for a closer reproduction of the original blending.
+### Outputs
 
-**Overlap note:** `overlap` is a fraction of the **base tile size**. The actual intersection area of neighboring tiles can be larger than that parameter because two expanded tile areas can overlap. This intentionally reflects the reference Image Tile semantics.
+| Output | Type | Use |
+|---|---|---|
+| `tiles` | `IMAGE` list | Ordered tiles sent to SeedVR2; one image per list entry. |
+| `tile_info` | `VIC_TILE_INFO` | Original/prepared sizes, tile and core coordinates, grid layout, overlaps, and ordering needed for reconstruction. |
+| `preview` | `IMAGE` list | Individual clean images for the native `Preview Image` gallery. |
 
-# Limits / cautions
-- Do not put Image List to Image Batch between the nodes. Every SeedVR2 execution should handle one tile.
-- The preview can contain many large individual images, so rendering all tiles in the native Preview Image node may take more memory than previewing one small composite. Change `preview_mode` to `Original` if a quick full-frame check is sufficient.
-- The maximum is 256 tiles across all input images, as a safety cap. Very large grids or giant upscaled canvases can exhaust RAM/VRAM even if the reconstruction logic is correct.
-- RGBA inputs are supported as far as the bridge is concerned; verify actual RGBA support and output channels of your SeedVR2 model.
-- The order of a list cannot be encoded in the resulting tensor itself, so an intermediate node that **sorts/reorders** images will cause incorrect tile placement. Keep outputs connected directly.
-- `legacy` performs sequential blending; `feather` and `cosine` perform normalized weight blending. They are not expected to be pixel-for-pixel identical to the existing workflow after SeedVR2 processing.
+### Preview modes
 
-# Sources
-- [ComfyUI — List Processing](https://docs.comfy.org/custom-nodes/backend/lists): expected behavior of `OUTPUT_IS_LIST` / `INPUT_IS_LIST` and why IMAGE lists differ from batches.
-- [ComfyUI Frontend — ImagePreview.vue](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/renderer/extensions/vueNodes/components/ImagePreview.vue): native clickable grid/gallery presentation for multiple preview images.
-- [ComfyUI — Native ImageScaleBy (`nodes.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py): native image resize semantics and methods.
-- [ComfyUI Essentials — Image Tile and Image Untile (`image.py`)](https://github.com/cubiq/ComfyUI_essentials/blob/main/image.py): tile placement, overlap interpretation, and legacy fade baseline.
-- [SeedVR2 Video Upscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler): external upscaler integration; no source copied into this module.
-- [ComfyUI Issue #16129 — SeedVR2 image upscaling breaks batched images](https://github.com/Comfy-Org/ComfyUI/issues/16129): motivation for separate IMAGE-list processing of unrelated frames/tiles.
-- [VicNodes Repository](https://github.com/VictorDmAlves/comfyui-vicnodes): folder-based automatic module discovery via the package's existing `__init__.py`.
+Connect `preview` to ComfyUI's **Preview Image** node. You can select and inspect each image directly in its native gallery; no additional frontend extension is required.
 
-# License
-See [LICENSE](LICENSE).
+| Mode | What the gallery displays |
+|---|---|
+| `Grid` | Each tile's core area, excluding overlap margins. |
+| `Grid + Overlap` | Each complete tile, including its overlap area, before `tile_scale`. |
+| `Original` | The complete prepared image, without overlays. |
+| `SeedVR2 Input` | The actual resized tiles sent to SeedVR2, after `tile_scale`. |
+
+All four modes display **clean images without drawn grid lines**. With a `4 × 4` grid, the tile-based modes show **16 images** per source image; `Original` shows one. Preview settings do not change the `tiles` or `tile_info` outputs.
+
+### Layout modes
+
+- **`Preserve full image`** (default) includes every border pixel, even when image dimensions do not divide evenly into rows and columns. Resulting edge tiles may differ slightly in size.
+- **`Essentials compatible`** follows the placement scheme of ComfyUI Essentials' Image Tile node for closer comparisons with existing Workflows. On nondivisible dimensions, small strips at the right and bottom edges may be omitted, as in the reference algorithm.
+
+The `overlap` value refers to the **base tile size**, not the final intersection width. Neighboring tiles expand toward each other, so their shared area can be larger than the entered fraction.
+
+## Smart Tile | Reassemble
+
+Reassemble reads `tile_info`, returns processed tiles to their recorded coordinates, and combines the overlapping regions. No separate tile count or overlap configuration is needed in this node.
+
+| Setting | Default | Description |
+|---|---|---|
+| `blend_mode` | `feather` | `feather` for linear weighted transitions; `cosine` for smoother ramps; `legacy` for sequential Essentials-style blending; `hard` for core-only joins. |
+| `blend_strength` | `1.00` | Proportion of the available overlap used for `feather`/`cosine` blending. |
+| `resize_method` | `lanczos` | Resize each processed tile to its recorded reconstruction dimensions. |
+| `output_scale` | `1.00` | Optional resize after assembly. |
+| `color_match` | `off` | Optional overlap color correction; use carefully, as it can shift tones. |
+| `color_match_strength` | `0.35` | Strength of the optional color correction. |
+| `restore_original_size` | `false` | Restore the size before `upscale_by`, prior to applying `output_scale`. |
+
+For comparisons with an existing ComfyUI Essentials tiling Workflow, try **`Essentials compatible`** in Prepare and **`legacy`** in Reassemble. Even then, results processed by SeedVR2 are not necessarily pixel-identical to the original chain.
+
+## Notes and limitations
+
+- **Keep tile order unchanged.** Reordering or batching intermediate images can cause incorrect reconstruction or unintended interaction between tiles.
+- **Memory usage scales with tile count and image size.** A maximum of 256 tiles across all input images is enforced. Previewing many full-resolution tiles can also use considerable memory.
+- **RGBA support depends on the processor.** The Smart Tile pipeline can handle RGBA inputs, but you should verify channel handling in the external upscaler.
+- **Blending reduces visible seams; it cannot guarantee identical details** when an external model produces inconsistent content across adjacent tiles.
+
+## Sources and credits
+
+- [ComfyUI — List Processing](https://docs.comfy.org/custom-nodes/backend/lists) — `OUTPUT_IS_LIST` / `INPUT_IS_LIST`, and list-versus-batch behavior.
+- [ComfyUI Frontend — ImagePreview.vue](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/renderer/extensions/vueNodes/components/ImagePreview.vue) — native image gallery/preview behavior.
+- [ComfyUI — Native ImageScaleBy](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — resize methods and implementation reference.
+- [ComfyUI Essentials — Image Tile / Image Untile](https://github.com/cubiq/ComfyUI_essentials/blob/main/image.py) — tiling, overlap conventions, and reference blending behavior. Thanks to **cubiq** for the original nodes.
+- [SeedVR2 Video Upscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler) — external model integration in the illustrated Workflow. Thanks to **numz** and its contributors; SeedVR2 is not bundled with Smart Tile Upscaler.
+- [ComfyUI issue #16129](https://github.com/Comfy-Org/ComfyUI/issues/16129) — related report concerning batched SeedVR2 image processing; included as background context, not as a compatibility guarantee.
+- [VicNodes](https://github.com/VictorDmAlves/comfyui-vicnodes) — parent repository and module collection.
+
+## License
+
+See the [VicNodes LICENSE](../../LICENSE).

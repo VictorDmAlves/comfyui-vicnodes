@@ -1,55 +1,93 @@
 <div align="center">
 
-# ComfyUI Hybrid Sampler
-**Custom SamplerCustomAdvanced node with the same and new features as KSampler.**
+# Hybrid Sampler
 
-![Hybrid Sampler Screenshot](./images/main.png)
+**KSampler simplicity with the flexibility of SamplerCustomAdvanced.**
+
+![Hybrid Sampler Workflow](./images/main.png)
+
 </div>
 
-A compact KSampler-style alternative to SamplerCustomAdvanced, with optional component overrides.
+Hybrid Sampler combines standard sampling controls and optional advanced overrides in a single node. Use it like a KSampler, or connect native `SIGMAS`, `SAMPLER`, `GUIDER`, and `NOISE` components when a Workflow needs more control.
 
 ## Latest release
+
 ### 1.0
-Added
-- Initial commit
+- Initial commit.
 
-## Inputs
-| Standard inputs | Type |
-|---|---|
-| model | MODEL |
-| positive | CONDITIONING |
-| negative | CONDITIONING |
-| latent_image | LATENT |
+## Node
 
-Internal widgets: `seed` (native control-after-generate), `steps`, `cfg`, `sampler_name`, `scheduler`, `denoise`.
+**Hybrid Sampler**  
+Category: `VicNodes/Hybrid Sampler`
 
-| Optional overrides | Type | Replaces |
-|---|---|---|
-| sigmas | SIGMAS | internal scheduler/steps/denoise sequence |
-| sampler | SAMPLER | internal sampler_name |
-| guider | GUIDER | internal model/positive/negative/cfg guidance |
-| noise | NOISE | internal seed-based noise generator |
+### Standard inputs
 
-**Override precedence:** an optional connected input is used instead of its corresponding internal setting. When `guider` is supplied, it owns its model and conditioning; the model input remains useful for computing internal sigmas unless sigmas is also externally connected. When using an external guider with a different model, supply compatible sigmas explicitly.
+| Input | Type | Description |
+| --- | --- | --- |
+| `model` | `MODEL` | Model used by the internal guider and sigma scheduler. |
+| `positive` | `CONDITIONING` | Positive conditioning for the internal guider. |
+| `negative` | `CONDITIONING` | Negative conditioning for the internal guider. |
+| `latent_image` | `LATENT` | Latent samples to process. |
 
-Outputs: `output` (LATENT), `denoised_output` (LATENT).
+### Internal controls
 
-## Native generation preview
-The plugin calls `latent_preview.prepare_callback` and therefore uses the native ComfyUI preview mechanism. In ComfyUI settings, use **Preview method: auto**. Preview availability and quality depend on the active ComfyUI build, model architecture, and installed preview decoder. This displays the **in-progress latent preview**, not an extra IMAGE output or a guaranteed full-resolution image embedded at the bottom of the node. ComfyUI controls how/where the preview appears.
+| Control | Default | Description |
+| --- | --- | --- |
+| `seed` | `0` | Seed for the internal noise generator; supports ComfyUI's native **control after generate** options. |
+| `steps` | `20` | Sampling steps when sigmas are calculated internally. |
+| `cfg` | `1.0` | Guidance scale for the internal CFG guider. |
+| `sampler_name` | ComfyUI default | Native sampler selection. |
+| `scheduler` | ComfyUI default | Native scheduler used to calculate sigmas. |
+| `denoise` | `1.0` | Denoising strength for the internal sigma schedule. |
 
-## Sample use cases (examples)
-- **Standard**: connect MODEL, positive/negative, and LATENT; all other settings stay inside the node.
-- **ManualSigmas**: connect `ManualSigmas -> sigmas`; internal steps/scheduler/denoise are ignored.
-- **BasicScheduler**: connect `BasicScheduler -> sigmas`; the external scheduler provides the schedule.
-- **Custom sampler**: connect a SAMPLER-producing node to `sampler`.
-- **Advanced guidance**: connect a GUIDER-producing node; its model/conditioning/CFG are used.
+### Optional overrides
+
+Connected overrides take precedence over the corresponding internal controls.
+
+| Input | Type | Behavior |
+| --- | --- | --- |
+| `sigmas` | `SIGMAS` | Uses an external sigma schedule instead of internal `steps`, `scheduler`, and `denoise`. |
+| `sampler` | `SAMPLER` | Uses an external sampler instead of `sampler_name`. |
+| `guider` | `GUIDER` | Uses external guidance, including its own model, conditioning, and CFG behavior. |
+| `noise` | `NOISE` | Uses an external noise generator instead of the internal seed-based generator. |
+
+**Important:** When using an external `guider`, the required `model` input is still used to calculate sigmas if `sigmas` is not connected. If the guider uses a different model, supply a compatible external sigma schedule.
+
+### Outputs
+
+| Output | Type | Description |
+| --- | --- | --- |
+| `output` | `LATENT` | Sampled latent result. |
+| `denoised_output` | `LATENT` | Denoised latent estimate when available; otherwise returns the sampled latent. |
+
+## Native preview
+
+Hybrid Sampler uses ComfyUI's native sampling-preview callback. Set **Preview method** to `auto` to view the in-progress latent preview when supported by your model and ComfyUI installation.
+
+The preview is an approximate visualization during sampling, not an additional `IMAGE` output. Connect a **VAE Decode** node to obtain the final decoded image, as shown above.
+
+## Common Workflows
+
+- **Standard generation:** Connect `model`, `positive`, `negative`, and `latent_image`; configure sampling directly in the node.
+- **Custom sigmas:** Connect `ManualSigmas` or `BasicScheduler` to `sigmas` to replace the internal schedule.
+- **Custom sampler:** Connect a compatible `SAMPLER` node to `sampler`.
+- **Custom guidance or noise:** Connect compatible `GUIDER` or `NOISE` nodes only when needed.
 
 ## Notes
-- This custom node does not implement new samplers. It uses ComfyUI's native `sampler_object`, `CFGGuider`, `calculate_sigmas`, and `guider.sample`.
-- External SIGMAS determine actual sampling steps, even if the `steps` widget has another value.
-- `denoise=0` produces a no-op only for the internal sigma path.
-- `noise` override must provide `seed` and `generate_noise(latent)` as in the native NOISE type.
-- Test on a current ComfyUI installation; the package has been statically validated but GPU sampling could not be run in the packaging environment.
+
+- Sampling uses ComfyUI's native components rather than introducing a new sampling algorithm.
+- With external `sigmas`, the sigma sequence determines the number of sampling steps, regardless of the `steps` widget.
+- An internal `denoise` value of `0` returns the input latent without sampling. External sigmas take precedence over this setting.
+- An external `NOISE` object must provide the native `seed` and `generate_noise(latent)` interface.
+- No additional frontend extension or module-specific Settings are required.
+
+## Sources
+
+- [ComfyUI — custom sampling nodes](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_custom_sampler.py) — `SamplerCustomAdvanced`, `BasicScheduler`, samplers, and guiders.
+- [ComfyUI — sampler implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py) — sampler selection and sigma calculations.
+- [ComfyUI — sampling utilities](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/sample.py) — native noise preparation.
+- [ComfyUI — latent preview](https://github.com/Comfy-Org/ComfyUI/blob/master/latent_preview.py) — preview callback during sampling.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

@@ -1,85 +1,106 @@
 <div align="center">
 
-# ComfyUI Visual Compare
-**Image comparator with various functions and features.**
+# Visual Compare
 
-![Visual Compare Screenshot](./images/main.png)
+**Interactive A/B image comparison and batch inspection for ComfyUI.**
+
+![Visual Compare Workflow](images/main.png)
+
 </div>
 
-**Visual Compare** is a lightweight, interactive A/B image inspector for the **classic ComfyUI LiteGraph node interface (not Nodes 2.0)**.
-
-Designed for comparing image generations, samplers, upscalers, LoRA outputs, and before/after refinement.
+**Visual Compare** is a lightweight image inspector for the **classic ComfyUI LiteGraph interface** (not Nodes 2.0). Compare generations, sampler settings, LoRA results, upscaling, and before/after refinements directly in your Workflow or in a larger Viewer.
 
 ## Latest release
+
 ### 1.0
-Added
-- Initial commit
+- Initial commit.
 
 ## Features
-| Feature | How it works |
+
+| Feature | Description |
 | --- | --- |
-| 7 comparison modes | Slider ↔, Slider ↕, Side by side, Top/bottom grid, Overlay, Blink, Difference heatmap |
-| Smart Magnifier | Two side-by-side synchronized lenses (2× / 4× / 8×), following the same image coordinates |
-| Difference Inspector | Adjustable pixel-difference heatmap, with click-to-focus inside Difference mode |
-| Region Focus | Drag-select a rectangle, compare that same region on both images, and enlarge it in the viewer |
-| Export Comparison | PNG export of **current pair or batch contact sheet**, each comparison labeled, with optional differences and region close-ups; up to 12 pairs per page |
-| Responsive preview | Image canvas expands with the **node's actual dimensions**; it is no longer fixed at 308px high |
-| Blink in the node | Animated A/B comparison runs in both the compact node and enlarged viewer |
-| Batch A/B selection | Each `IMAGE` input can contain 1–64 frames; switch selected frames with the A/B selectors in the node or Viewer without requeueing |
-| Batch navigation | **Auto / Manual / Sync / Fixed A / Fixed B** (Selection policy in the Viewer only) with explicit live explanations, manual Step A/B choice and prev/next buttons |
-| Contextual tips | Viewer footer explains the actively selected tool (Compare, Selection, Fit, magnifier, region, etc.) and why a batch mode does or does not advance |
-| Compact node | A/B preview directly in the node; advanced tools in a larger viewer |
-| No extra dependencies | Python only uses NumPy and Pillow, already provided by ComfyUI. No additional frontend packages |
+| **7 comparison modes** | Slider ↔, Slider ↕, Side by side, Top / bottom, Overlay, Blink, and Difference heatmap. |
+| **Smart Magnifier** | Two synchronized inspection lenses with 2×, 4×, or 8× zoom. |
+| **Difference Inspector** | Adjustable pixel-difference heatmap with click-to-focus inspection. |
+| **Region Focus** | Select a rectangle and enlarge the same region in both images. |
+| **Batch comparison** | Compare independent A/B batches of up to **64 images per input**, without rerunning generation when changing indices. |
+| **Flexible navigation** | Auto, Manual, Sync, Fixed A, and Fixed B selection policies inside the Viewer. |
+| **PNG export** | Export the current pair or labeled multi-image comparison sheets, optionally including differences and region close-ups. |
+| **Responsive preview** | Resizable node preview; Blink works in both the node and the Viewer. |
+| **Contextual tips** | Viewer guidance updates according to the active comparison or selection tool. |
 
-### Interface
-- Two required inputs: `image_a`, `image_b` (`IMAGE`), supporting **independent batches of up to 64 images per input**.
-- Output-only node, **no output sockets**. It does **not** modify the image tensors or overwrite originals.
-- Use the **Compare mode** dropdown (native ComfyUI combo) to select all seven modes.
-- Use **A image** and **B image** to choose which frames to compare. The advanced **Selection** policy (Auto / Manual / Sync / Fixed A / Fixed B) is configured **only inside the Viewer**. Index labels are **1-based**, e.g. `2 / 3` indicates the second of three frames.
-- **Auto** resolves to Fixed A for 1×many, Fixed B for many×1, Sync for equal multi-image batch counts, and Manual otherwise. The Viewer displays the resolved mode (`Auto → Fixed A`, etc.) with an explanatory footer.
-- With **Sync**, choosing an A/B index changes both indices to the same frame number, clamped to the shorter batch length. Prev/Next also advances both sides together. For **1×many**, Sync has only one paired comparison and intentionally disables Prev/Next; use Fixed A instead.
-- **Fixed A** holds A steady while Prev/Next advances B; **Fixed B** holds B steady while advancing A. You may still manually select a different reference on the fixed side.
-- **Manual** allows independent A/B selectors. A **Step** selector appears to choose whether Prev/Next advances **A** or **B**. If the chosen side contains only one image, Prev/Next disables rather than silently moving another side.
-- Click the **Open Viewer** button (native ComfyUI widget) to use the full inspector.
-- In Slider mode, drag the divider right on the compact preview. Resize the node freely: the preview fills the remaining height and width without stretching source pixels.
-- The viewer offers **Fit: Contain / Cover / Stretch**. `Contain` is the default, so source images with different aspect ratios are not distorted.
-- All UI settings (including selected region) are saved in the workflow as node properties. Image previews themselves are temporary and require queueing the node after reopening ComfyUI.
+## Node interface
 
-## How to use the comparison tools
-1. **Comparison modes:** Select Slider (horizontal/vertical movement), Side by side, Top/bottom, Overlay (adjust opacity), Blink (alternates A/B ~550ms **in node and viewer**), or Difference.
-2. **Magnifier:** Enable **Smart magnifier**, choose 2×, 4× or 8×, then hover anywhere over the images. Both lenses inspect matching image coordinates.
-3. **Difference Inspector:** Choose **Difference heatmap** and adjust sensitivity. Click a region in the heatmap to focus on that area; click **Focus region** to return.
-4. **Region Focus:** Click **Select region**, drag a rectangle, then click **Focus region**. Click again to return to the full image. **Clear region** removes the selection.
-5. **Export:** Click **Export PNG** and choose the export scope, editable A/B labels, optional heatmap/region close-ups, and click **Save PNG**. The browser downloads a composed image; it does not write to ComfyUI's output folder.
-
-### Batch export
-The export dialog supports these scopes:
-| Export images | Result |
+| Element | Behavior |
 | --- | --- |
-| **Auto (based on Selection)** | Fixed A → every B vs selected A; Fixed B → every A vs selected B; Sync → matched pairs; Manual → current pair |
-| **Current A/B pair only** | One row with the current selection |
-| **Every B vs selected A** | A remains the reference, and each B creates a new row |
-| **Every A vs selected B** | B remains the reference, and each A creates a new row |
-| **Matching pairs** | Rows A1/B1, A2/B2, up to the size of the shorter batch |
+| `image_a` / `image_b` | Required `IMAGE` inputs. Each accepts one image or an independent batch (up to 64). |
+| **Compare mode** | Selects one of the seven comparison modes from the node itself. |
+| **A image / B image** | Selects the displayed image from each batch, using **1-based** indices (for example, `2 / 3`). |
+| **Open Viewer** | Opens the full inspector, including Selection, magnifier, region tools, and export. |
+| **Outputs** | No output sockets. Input tensors are not modified or overwritten. |
 
-Each row has two original panels (A/B) and optionally a third difference heatmap panel. The exported sheet includes the selected indices, user-editable labels, optional highlighted region and matching region close-ups.
+The preview expands with the node's dimensions while preserving image proportions. In the Viewer, **Fit** offers `Contain` (default), `Cover`, and `Stretch`.
 
-A sheet holds **at most 12 pair comparisons**; a **Sheet page** selector appears for larger sets, so each page can be exported as an individual PNG. For example, a 1×25 batch creates three pages (12 + 12 + 1). PNGs are scaled down only when needed to respect practical browser canvas memory/dimension limits.
+## Getting started
 
-No new dependencies, and no requeue required to export a different pair/page.
+1. Connect two `IMAGE` outputs to `image_a` and `image_b`, then queue the Workflow once.
+2. Choose a **Compare mode**. In Slider mode, drag the divider directly on the node preview.
+3. For batches, use **A image** and **B image** to choose which images to display.
+4. Click **Open Viewer** to inspect details, navigate batches, and export comparisons.
 
-## Practical notes / limitations
-- **Batch frame limit:** up to **64 images per input** are written as temporary PNG previews when the node executes. The browser lazily loads only the selected pair and keeps a small image cache. Larger batches produce a clear validation error instead of silently discarding images.
-- **Batch selection is frontend-only:** switching A/B frames does not re-run sampling, but the input IMAGE batches must be passed to the node and queued once. The two inputs can have different batch lengths and resolutions.
-- **Viewport fitting:** the compact preview uses contain/fit to preserve aspect ratio and may display bars when the node and input ratio differ. The viewer offers Contain/Cover/Stretch options. The comparison canvas itself grows/shrinks with the LiteGraph node.
-- **Blink runs only while selected:** switching away from Blink stops its timer; removing the node clears its interval.
-- **Difference = pixel difference:** heatmap compares absolute RGB values, not semantic/object differences. It will highlight camera movement, lighting, or alignment changes even if the objects are similar.
-- **Resolution mismatch:** A defines the reference coordinate system. B is fitted to the same canvas; `contain` preserves proportions with background bars. Pixel comparisons are most meaningful for images that share composition and dimensions.
-- **Heatmap resolution:** the difference layer is calculated in the browser at a maximum preview size of 1600 px (longest side). Source A/B are kept at original resolution for the PNG export where canvas limits permit.
-- **Large exports:** sheets are limited to 12 comparisons per page and may downscale extremely large composite images to respect browser canvas dimensions and memory. The export dialog reports final dimensions after saving. The user selects a page explicitly; it does not automatically trigger many downloads.
-- **Temporary previews:** ComfyUI's temp directory is used to expose the images to the web viewer. The previews do not automatically create output files. Requeue the workflow to restore previews after a restart/reload.
-- **RGBA support:** RGBA frames are accepted, though the difference analysis is calculated on RGB channels.
-- **Performance:** heavy inference/GPU operations are not used for the viewer. The first render and heatmap computation can still take some CPU/RAM for large images; both are cached until inputs or settings change.
+### Comparison tools
+
+| Tool | In the Viewer |
+| --- | --- |
+| **Smart magnifier** | Enable it, choose 2× / 4× / 8×, and hover over the image to inspect corresponding details. |
+| **Difference** | Select Difference mode, adjust sensitivity, and click the heatmap to focus on an area. |
+| **Select region** | Drag to mark a rectangle; use **Focus region** to enlarge it or **Clear region** to remove it. |
+| **Overlay / Blink** | Adjust overlay opacity or switch between A and B automatically in Blink mode. |
+
+## Batch selection
+
+The advanced **Selection** control is available **only in the Viewer**. It determines how **Prev / Next** navigates the images; the A/B selectors remain available in the node for direct selection.
+
+| Selection | Navigation behavior |
+| --- | --- |
+| **Auto** | Chooses Fixed A for 1×many, Fixed B for many×1, Sync for equally sized multi-image batches, or Manual otherwise. |
+| **Manual** | Select A and B independently; use **Step** to choose which side Prev / Next advances. |
+| **Sync** | Move through matching pairs: A1/B1, A2/B2, etc., up to the shorter batch length. |
+| **Fixed A** | Hold the selected A image as the reference while navigating B. |
+| **Fixed B** | Hold the selected B image as the reference while navigating A. |
+
+The Viewer explains the active selection policy and why navigation may be unavailable. For instance, **Sync** offers only one pair when A contains one image and B contains several; **Fixed A** is the appropriate mode to browse all B results.
+
+## Export Comparison
+
+Select **Export PNG** in the Viewer, choose a scope and optional overlays, edit the A/B labels if needed, and click **Save PNG**.
+
+| Export scope | Result |
+| --- | --- |
+| **Auto (based on Selection)** | Uses the active selection policy to determine the exported pairs. |
+| **Current A/B pair only** | Exports the two currently selected images. |
+| **Every B vs selected A** | Compares each B image against the chosen A reference. |
+| **Every A vs selected B** | Compares each A image against the chosen B reference. |
+| **Matching pairs** | Exports A1/B1, A2/B2, and so on, up to the shorter batch. |
+
+Each comparison occupies one labeled row with A and B panels, plus optional difference heatmap and region close-ups. Sheets contain **up to 12 pairs per page**; choose **Sheet page** when exporting larger batches. PNG files are downloaded by the browser, **not** automatically written to ComfyUI's `output` directory.
+
+## Technical notes
+
+- **Classic interface:** designed for LiteGraph; Nodes 2.0 is not supported.
+- **Temporary previews:** images are exposed through ComfyUI's temporary directory. Queue the Workflow again to restore previews after a restart or reload.
+- **Independent batches:** A and B may have different counts or resolutions. Switching indices and export pages does not rerun sampling.
+- **Difference analysis:** compares absolute RGB pixel differences, not semantic similarity. Alignment, framing, and lighting changes can affect the heatmap. A is the reference coordinate space.
+- **Performance:** heatmap previews use a longest-side limit of 1600 pixels. Large PNG sheets may be downscaled to respect browser canvas limits. The viewer does not run additional inference.
+- **Input support:** RGBA images are accepted; difference calculations use RGB channels. NumPy and Pillow are supplied by ComfyUI, with no additional frontend package required.
+- **Workflow persistence:** UI settings, including selected regions, are saved as node properties, but temporary preview images are not embedded in the Workflow.
+
+## Sources
+
+- [ComfyUI](https://github.com/Comfy-Org/ComfyUI) — underlying node-graph runtime, image processing, and preview infrastructure.
+- [ComfyUI Frontend](https://github.com/Comfy-Org/ComfyUI_frontend) — frontend integration and classic graph environment.
+- [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) — acknowledgment to the ComfyUI image-comparison ecosystem and its Image Comparer work. This is a reference and acknowledgment, **not a claim of code reuse**.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

@@ -1,174 +1,137 @@
 <div align="center">
 
-# ComfyUI Ollama Bridge
-**Custom node for Ollama integration.**
+# Ollama Bridge (Local)
+**Local text and vision analysis with Ollama, integrated into VicNodes.**
 
-![Ollama Screenshot](./images/main.png)
+![Ollama Bridge Workflow](./images/main.png)
+
 </div>
 
-A lightweight, **one-node** ComfyUI extension that sends prompts and optional images directly to a local Ollama model and outputs a regular `STRING` named **Response**.
+**Ollama Bridge** adds a single ComfyUI node, **Ollama Chat (Local)**, for sending text prompts and optional images to an Ollama server. Its output is a standard `STRING` named **Response**, ready to connect to text-display, prompt-processing, or other compatible nodes.
 
-No API keys, cloud account, or extra Python packages are required beyond the dependencies already used by a standard ComfyUI installation (`aiohttp`, `Pillow`, and PyTorch).
+The plugin works with locally hosted Ollama models and requires no cloud account or API key. It uses libraries already included in a typical ComfyUI installation (`aiohttp`, `Pillow`, and PyTorch).
 
 ## Latest release
-### 1.3
-Update
-- Removed the `get_models(DEFAULT_URL)` every time the custom_node is initialize in ComfyUI; you will need to use the `Edit > Ollama: Refresh Models` option to update the list with the models installed in your Ollama.
 
-## Utilization
-1. Make sure [Ollama](https://ollama.com/) is installed and running on the computer running the **ComfyUI backend**.
-2. Download a model, for example `ollama pull gemma3:4b` (choose a model that supports images if you want vision input).
-3. Add **Ollama > Local LLM > Ollama Chat (Local)** node.
-4. The default URL is `http://localhost:11434`. Installed models are detected once when the plugin starts. To update the list after downloading or removing a model, use **ComfyUI menu > Edit > Ollama: Refresh Models**. There is **no Refresh Models button inside the node**.
-5. Connect **Response** to any ComfyUI input accepting `STRING` (such as a text-display node or a string-capable CLIP text-encode input).
+### 1.0.5
+- Removed automatic Ollama model scanning during ComfyUI startup, improving initialization performance.
+- Model discovery is now performed exclusively through Edit > Ollama: Refresh Models.
+- Prevented unnecessary Ollama API requests when refreshing node definitions using the R shortcut.
+- Preserved model caching, existing node parameters, and compatibility with saved Workflows.
 
-There is a [Workflow](./workflow/) avaible in this repository.
+## Quick start
 
-## Refreshing Ollama models (new)
-To update the model dropdown **without restarting ComfyUI**:
+1. Install and start [Ollama](https://ollama.com/) on the machine running the ComfyUI backend.
+2. Download a compatible model, for example `ollama pull gemma3:4b`. For image analysis, choose a model with vision support.
+3. In ComfyUI, open **Edit > Ollama: Refresh Models** to load the models installed in Ollama.
+4. Add **VicNodes > Ollama Bridge > Ollama Chat (Local)**.
+5. Select your model, enter a **Prompt**, and optionally connect an `IMAGE` to the `images` input.
+6. Connect **Response** to a node that accepts `STRING`, then queue the Workflow.
 
-1. Start Ollama and download your models (for example, `ollama pull gemma3:4b`).
-2. Open the ComfyUI menu at the upper left, choose **Edit**.
-3. Click **Ollama: Refresh Models** (the new entry below the other Edit commands).
-4. The dropdowns in existing **Ollama Chat (Local)** nodes are updated; newly created nodes will also use the refreshed default list.
+The default Ollama address is `http://localhost:11434`, resolved from the **ComfyUI backend**, not necessarily from the browser.
 
-**Important:** The ComfyUI **R** shortcut / **Refresh Node Definitions** does **not** contact Ollama. It only reads the last cached model list, so it will not wait for Ollama responses. Model discovery occurs once at plugin startup and subsequently **only through the Edit-menu command**. The node itself has no refresh button.
+An example [Workflow](./workflow/) is included in this module.
 
-The Edit command checks the default Ollama server and any additional Ollama URLs already configured in open Ollama nodes. It preserves the currently selected model in existing workflows, even if that model is absent from the new list.
+## Refreshing models
 
-## Text-to-text
-```
-Ollama Chat (Local)  -- Response (STRING) --> text display / CLIP Text Encode
-```
+**Ollama Bridge does not scan for models at startup.** After starting ComfyUI, or after installing or removing a model, use **Edit > Ollama: Refresh Models**. The command refreshes model choices in open Ollama nodes and the defaults for newly created nodes, without restarting ComfyUI.
 
-The model receives the exact text in **Prompt**, preceded by **System Prompt** when set.
+The **`R` shortcut / Refresh Node Definitions** does not query Ollama. Existing workflows retain their saved model selections, even before the first manual refresh of a new session. The menu command can check both the default Ollama server and other Ollama URLs configured in open Ollama nodes.
 
-## Image-to-text
-```
-Load Image -- IMAGE --> images [Ollama Chat (Local)] -- Response --> text display
+## Usage
+
+### Text-to-text
+
+```text
+Ollama Chat (Local) ── Response (STRING) ──> Text Display / compatible STRING input
 ```
 
-Use a **vision-capable Ollama model**. A text-only Ollama model cannot understand attached images. Leave the prompt blank to ask the model to describe the images, or provide your own instructions.
+Enter the request in **Prompt**. Use **System Prompt** when you want reusable instructions about the model's role, tone, or output format.
 
-## Multiple images
-The `images` socket accepts:
-- One `Load Image` node (single-image batch).
-- A batch containing multiple images.
-- A ComfyUI `IMAGE` list produced by a list-capable upstream node, including lists of batches.
+### Image-to-text
 
-**One Ollama chat request** contains all attached images together, so you can ask the model to compare them. This extension does not automatically create a multi-input fan-in socket: to connect several independent `Load Image` nodes, first combine them with a batch/list node.
+```text
+Load Image ── IMAGE ──> Ollama Chat (Local) ── Response ──> Text Display
+```
 
-## Controls
-The main view shows URL, model, prompt, seed, temperature, Max Tokens, and Cache Mode. Additional settings are marked **Advanced** on frontends that support this feature.
+Connect an image and select a **vision-capable** Ollama model. The **Prompt** can contain instructions such as *“Describe the visible subject, clothing, pose, lighting, and composition.”* If the Prompt is empty and an image is attached, the node requests a description of the image.
 
-| Control | Purpose |
+### Multiple images
+
+The `images` input accepts a single ComfyUI `IMAGE`, an image batch, or an image list from a compatible upstream node. To use separate `Load Image` nodes, combine their outputs with a batch/list node first.
+
+**All attached images are submitted together in one Ollama request, producing one Response.** This supports comparisons and shared descriptions, but **does not generate a separate caption for each image**. For one-caption-per-image training datasets, run each image separately.
+
+## Prompt vs. System Prompt
+
+| Field | What it controls | Example |
+|---|---|---|
+| **System Prompt** | The model's role, style, general rules, and expected response format across executions. | “You are an image analyst. Describe visible details in English and return only one paragraph.” |
+| **Prompt** | The current task or text that the model must process. | “Analyze this image and describe the face, clothing, pose, and lighting.” |
+
+**System Prompt** is optional, and the same system instruction can be reused while the Prompt changes. An explicit Prompt is recommended for image analysis when you need a specific kind of description. How strictly these instructions are followed depends on the selected model.
+
+## Node controls
+
+| Control | Description |
 |---|---|
-| Ollama URL | `http://localhost:11434` by default; address is resolved on the ComfyUI backend machine. |
-| Model | Dropdown of installed Ollama models. |
-| Refresh Models | Use **Edit > Ollama: Refresh Models** to reload installed models for all open Ollama nodes; no ComfyUI restart required. |
-| Prompt | The user message sent to Ollama. |
-| Seed | Sent as Ollama `options.seed`. Supports ComfyUI's built-in `control_after_generate` modes: fixed, increment, decrement, randomize. |
-| Temperature | Sampling randomness. |
-| Max Tokens | Ollama `num_predict` limit. |
-| Context Size | Ollama `num_ctx` (higher values use more memory). |
-| System Prompt | Optional independent system instruction. |
-| Thinking | Use model default, explicitly enable, or explicitly disable, for supported models. |
-| Keep Alive | `5m`, `30m`, `1h`, `0` (unload), or `-1` (keep loaded). |
-| Image Format | JPEG for smaller requests or PNG for lossless image content. |
-| Image Max Side | Resize images before sending; preserves aspect ratio. |
-| JPEG Quality | Compression quality (JPEG only). |
-| Max Images | Refuse unexpectedly large batches, rather than silently dropping images. |
-| Timeout Seconds | Wait time for model generation; default 300 seconds. |
-| Cache Mode | Cache identical inputs or call Ollama every time a queued workflow executes this node. |
-| images | Optional ComfyUI `IMAGE` input, with batch/list support. |
+| **Ollama URL** | Ollama address, default `http://localhost:11434`. |
+| **Model** | Locally installed model selected after refreshing from **Edit**. |
+| **Prompt** | Current text request to Ollama. |
+| **Seed** | Sampling seed with ComfyUI's fixed, increment, decrement, and randomize controls. |
+| **Temperature** | Controls response variability; default `0.7`. |
+| **Max Tokens** | Maximum generated tokens (`num_predict`); default `512`. |
+| **Context Size** | Context window (`num_ctx`); default `4096`. |
+| **System Prompt** | Optional reusable system-level instruction. |
+| **Thinking** | Model Default, Enabled, or Disabled for supported models. |
+| **Keep Alive** | Model residency: `5m`, `30m`, `1h`, `0`, or `-1`. |
+| **Image Format** | `JPEG` or `PNG` for attached images. |
+| **Image Max Side** | Longest side after resizing an image; default `1024`. |
+| **JPEG Quality** | JPEG compression quality; default `90`. |
+| **Max Images** | Maximum images in one request; default `8`. |
+| **Timeout Seconds** | Generation timeout; default `300`. |
+| **Cache Mode** | **Cache Identical Inputs** or **Always Run**. |
+| **images** | Optional `IMAGE` input supporting batches/lists. |
 
-## Understanding Prompt vs. System Prompt
-The Ollama Chat (Local) node provides two separate text fields: Prompt and System Prompt. Although both send instructions to the AI model, they serve different purposes.
+Some controls are marked **Advanced** in ComfyUI frontends that support advanced widgets.
 
-### System prompt (Defines the Model's Behavior)
-The System Prompt establishes the model's role, behavior, response style, and general instructions.
+## Performance and caching
 
-Think of it as a set of persistent guidelines that the model should follow whenever the node executes.
-
-It is especially useful for:
-- Defining the model's expertise or role.
-- Specifying the desired language, tone, and output format.
-- Establishing rules and restrictions for generated responses.
-- Maintaining consistent behavior across different requests.
-- Instructing the model to return only the final result, without explanations or additional commentary.
-
-Example — System Prompt:
-- You are an expert image analyst specializing in photorealistic image generation. Analyze visual content accurately, paying close attention to subjects, composition, lighting, textures, and environmental details. Generate detailed, natural-language image prompts in English. Output only the final prompt without explanations, introductions, or additional commentary.
-
-This instruction establishes how the model should behave, regardless of which image or text is provided.
-
-### Prompt (Defines the Current Task)
-The Prompt contains the actual request sent to the model during execution.
-
-It tells the model what to do with the supplied text, attached images, or other available context.
-
-It is typically used for:
-- Asking questions or requesting specific information.
-- Providing text to rewrite, improve, summarize, or translate.
-- Requesting an analysis of an attached image.
-- Generating descriptions, captions, or creative content.
-- Giving task-specific instructions that may change between executions.
-
-Example — Prompt (with an attached image):
-- Analyze the attached image and generate a detailed, visually accurate prompt suitable for MOSS Image. Preserve the original composition, subjects, lighting, colors, and distinctive visual characteristics.
-
-Example — Prompt (text only):
-- Improve the following image generation prompt by adding realistic photographic details, natural lighting, and precise visual descriptions while preserving the original concept: A woman standing in a garden during sunset.
-
-### How they work together
-When both fields are provided, Ollama sends them as different message roles to the selected model:
-1. System Prompt: Establishes the general instructions and expected behavior.
-2. Prompt: Provides the specific task or content to process.
-3. Images (optional): Supply visual information for compatible vision-language models.
-
-The model generates a response based on these inputs, generally following the System Prompt's instructions while completing the task described in the Prompt.
-
-Important Notes:
-- The System Prompt is optional. For simple tasks, using only the Prompt is often sufficient.
-- The Prompt can be left empty, but providing an explicit request is recommended, especially when working with images.
-- A well-defined System Prompt helps produce more consistent results across different inputs.
-- You can reuse the same System Prompt while changing the Prompt for each execution.
-- Actual instruction-following behavior depends on the selected Ollama model. Some models may not consistently follow every instruction.
-
-In short: Use the System Prompt to tell the AI how to behave, and the Prompt to tell it what to do.
-
-## Speed tips
-- **Cache Identical Inputs** is the default, so unchanged workflows do not repeat costly Ollama calls. Use **Always Run** if you want a new response each time you queue a graph.
-- Keep **Keep Alive** at `5m` or longer to avoid reloading the model on repeated requests.
-- Choose **JPEG** and lower **Image Max Side** for faster encoding and transfer. Choose PNG for screenshots with small text.
-- Lower **Max Tokens** for short captions or prompt suggestions.
-- Setting a seed increases repeatability but does not guarantee bit-for-bit identical output across Ollama/model/hardware versions.
+- **Cache Identical Inputs** prevents unnecessary repeated requests with unchanged inputs. Choose **Always Run** to force a new Ollama request on each queued execution.
+- **Keep Alive** can reduce repeated model-loading delays; longer durations retain the model in memory.
+- For image analysis, **JPEG** and a smaller **Image Max Side** usually reduce transfer overhead. **PNG** preserves sharper fine text or screenshot details.
+- Reduce **Max Tokens** when short answers are sufficient. A fixed seed improves repeatability but does not guarantee identical results across models or hardware.
 
 ## Troubleshooting
-- **Edit > Ollama: Refresh Models fails**: Check `ollama list`, make sure Ollama is running and available at the configured URL, and check the notification/browser developer console for details.
-- **Model not found**: Run `ollama pull MODEL_NAME`, then choose **Edit > Ollama: Refresh Models**.
-- **Model cannot process images**: Choose a vision-capable model. The node does not convert text-only models to vision models.
-- **Output looks unchanged**: Set Cache Mode to **Always Run**, vary the seed, or modify the prompt. ComfyUI caches unchanged inputs.
-- **ComfyUI in Docker/WSL**: `localhost` refers to the ComfyUI backend/container, not necessarily your Windows host. To access Ollama on a different trusted host, configure its network listener carefully and set `OLLAMA_BRIDGE_ALLOW_REMOTE=1` in the ComfyUI backend environment. This is opt-in for security; it must be configured **before** starting ComfyUI.
-- **The Edit-menu refresh command doesn't appear**: Ensure the `web/` directory is installed, restart ComfyUI, and hard-reload the browser (`Ctrl+F5`). There is intentionally no button in the node.
-- **The model selector is empty or says `Click Refresh Models`**: Start Ollama and use **Edit > Ollama: Refresh Models** to load the models without restarting ComfyUI.
+
+| Problem | Suggested check |
+|---|---|
+| Model dropdown shows `Click Refresh Models` | Start Ollama, then select **Edit > Ollama: Refresh Models**. |
+| Refresh fails or a model is missing | Confirm the server URL and run `ollama list`; install missing models with `ollama pull MODEL_NAME`, then refresh. |
+| A model cannot interpret images | Select an Ollama model with vision support. |
+| The response appears unchanged | Try **Always Run**, change the input, or adjust the seed. |
+| The Edit-menu command is missing | Confirm `VicNodes/web/ollama_bridge/ollama_bridge.js` exists, restart ComfyUI, and hard-reload the browser (`Ctrl+F5`). |
+| Ollama runs in Docker/WSL or another machine | `localhost` refers to the backend environment; configure a trusted reachable address and the remote-access opt-in if required. |
 
 ## Network safety
-This extension communicates directly from the **ComfyUI Python backend** to Ollama using `/api/tags` and `/api/chat`. By default, it permits only `localhost`, `127.0.0.1`, and `::1`, and blocks HTTP redirects. This prevents the refresh endpoint from becoming a general-purpose server-side URL fetcher.
 
-For Ollama running on a *trusted* different host, set `OLLAMA_BRIDGE_ALLOW_REMOTE=1`; do not enable this if you expose ComfyUI to untrusted users. Ollama's default local API is unauthenticated. Do not publicly expose Ollama or ComfyUI without appropriate access controls.
+The Python backend communicates with Ollama through `/api/tags` and `/api/chat`. It allows loopback addresses (`localhost`, `127.0.0.1`, and `::1`) by default and blocks HTTP redirects.
 
-## Architecture
-- `node.py`: one ComfyUI custom node using the compatible V1 node interface.
-- `ollama.py`: local HTTP client, model-list cache and network-free cache snapshot, image conversion/encoding.
-- `__init__.py`: ComfyUI registration, one-time startup scan, and safe route for manual model updates.
-- `web/ollama_bridge.js`: **Edit > Ollama: Refresh Models** command, dynamic model choices, migration of older workflow widget values, node coloring.
-- `tests/`: Python backend, image, HTTP, cache, and JavaScript frontend tests.
+To access Ollama on a **trusted remote host**, set `OLLAMA_BRIDGE_ALLOW_REMOTE=1` in the ComfyUI backend environment **before startup**. Do not enable remote access on an untrusted or publicly accessible instance without appropriate protections; Ollama's local API normally does not require authentication.
+
+## Sources
+
+- [Ollama — Official website](https://ollama.com/) and [GitHub repository](https://github.com/ollama/ollama) — local model runtime and API.
+- [Ollama API documentation](https://docs.ollama.com/api) — chat requests and model listing endpoints.
+- [ComfyUI — GitHub repository](https://github.com/Comfy-Org/ComfyUI) — host application and custom node environment.
+- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) — reference for the manual-refresh command pattern in the **Edit** menu.
 
 ## Acknowledgements
-This project utilizes Ollama, an open-source platform that enables running large language models and vision-language models locally.
 
-Special thanks to the Ollama development team and community for making local AI inference accessible and providing the API that enables this integration.
+Special thanks to the **Ollama team and community** for making local language and vision-language inference accessible. Thanks also to the **ComfyUI community** and the projects referenced above for the extension ecosystem and UI conventions that support this integration.
+
+Ollama Bridge is an independent community integration; it is not officially maintained or endorsed by Ollama.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

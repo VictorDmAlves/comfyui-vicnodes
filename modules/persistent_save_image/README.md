@@ -1,240 +1,103 @@
 <div align="center">
 
-# ComfyUI Persistent Save Image
-**Custom node for Save Image.**
+# Persistent Save Image
 
-![Save Image Screenshot](./images/main.png)
+**A persistent image gallery for ComfyUI's native Save Image Workflow.**
+
+![Persistent Save Image Workflow](images/main.png)
+
 </div>
 
-**Persistent Save Image** behaves like ComfyUI's native **Save Image** node, but its preview keeps a persistent gallery of the most recently generated images.
-
-It is especially useful for Workflows that use Wildcards, dynamic prompts, and multiple queued executions with `batch_size = 1`. In that setup, every queued prompt can receive a different seed while the node still displays the latest results together in one gallery.
+Persistent Save Image extends ComfyUI's native **Save Image** behavior with a gallery that keeps recent results visible across executions, Workflow tabs, page reloads, and ComfyUI restarts. It is especially useful when generating one image per queued prompt with different seeds or dynamic prompts.
 
 ## Latest release
+
 ### 1.1.2
-Update
-- **Download All** now downloads the original images individually, with no ZIP file or folders. The browser manages multiple-download permission and filename collisions.
-- Missing images are skipped before starting downloads. Both buttons and the image-preview spacing remain unchanged.
-
-### 1.1.1
-Fixed
-- Reserved a dedicated layout area for the Reset Gallery and Download All buttons, preventing the image preview from overlapping them. Button styling and size are unchanged.
-
-### 1.1
-Added
-- **Download All**: initial ZIP download feature (changed to individual downloads in v1.1.2).
-- **Reset Gallery** and **Download All** now share one row, each using half the available width.
+- Updated Download All to download images individually, without creating ZIP files or folders.
+- Added support for browser-managed multiple downloads, including permission requests and filename conflicts.
+- Improved download handling by skipping missing images from the gallery.
+- Fixed the preview layout to prevent images from overlapping the Reset Gallery and Download All buttons.
+- Preserved the side-by-side button layout with dedicated spacing above the image gallery.
 
 ## Features
-- Saves PNG files through ComfyUI's native `SaveImage` implementation.
-- Supports both:
-  - multiple images generated in a single batch with `batch_size > 1`;
-  - multiple queued executions with `batch_size = 1`.
-- Retains the latest **10** image references per gallery by default.
-- Restores the gallery after:
-  - switching browser tabs;
-  - switching between ComfyUI Workflow tabs;
-  - reloading the page;
-  - closing and reopening a Workflow;
-  - restarting ComfyUI.
-- Uses ComfyUI's native image preview grid and image viewer/lightbox.
-- Adds side-by-side **Reset Gallery** and **Download All** buttons directly to the node.
-- Stores only small JSON references. Image data is not duplicated in browser storage or inside the custom node directory.
-- Keeps separate galleries for separate node instances, as long as each node has a unique `gallery_id`.
+
+- **Native image saving:** preserves `filename_prefix`, output subfolders, and the usual prompt and Workflow metadata behavior of ComfyUI's Save Image node.
+- **Persistent previews:** restores the most recent images for each gallery, with a default limit of **10**.
+- **Flexible generation:** supports multi-image batches and repeated single-image queue executions.
+- **Native viewer:** uses ComfyUI's image grid and viewer to browse saved results.
+- **Gallery controls:** **Reset Gallery** clears the current preview history; **Download All** downloads its available images individually.
+- **Lightweight storage:** stores image references in JSON manifests rather than duplicating PNG data.
+
+## Usage
+
+Find the node under **`VicNodes > Persistent Save Image > Persistent Save Image`** and connect its `images` input to your generated image output. The node saves images to ComfyUI's output directory and displays the latest results in its preview.
+
+| Control | Description |
+| --- | --- |
+| `images` (input) | Images to save and add to the persistent gallery. |
+| `filename_prefix` | Native Save Image filename prefix; may include an output subfolder. |
+| `images` (output) | Passes image data to downstream nodes. |
+| **Reset Gallery** | Clears this gallery's stored references and preview without deleting saved PNG files. |
+| **Download All** | Downloads each available image in this gallery as an individual file. |
+
+**Download All** does not create a ZIP or subfolders on your computer. It uses the original filenames, and your browser controls the destination, duplicate-name handling, and any permission request for multiple downloads. Files missing from ComfyUI's `output` directory are skipped. The button downloads only the images currently retained in this gallery, not older results that have rolled out of its history.
 
 ## Configuration
-Open `config.py` to change the maximum number of images retained by each gallery:
 
-```python
-MAX_GALLERY_IMAGES = 10
-```
+The module's existing settings are defined in `config.py`:
 
-Restart ComfyUI after changing this value.
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `MAX_GALLERY_IMAGES` | `10` | Maximum number of recent image references stored **per gallery**. |
+| `GALLERY_STORAGE_DIR_NAME` | `"persistent_save_image"` | Subdirectory used to store gallery manifests inside the ComfyUI user directory. |
 
-The limit is applied independently to every gallery. For example, with the default value, five independent Persistent Save Image nodes can each retain up to ten image references.
-
-The gallery manifest directory name can also be changed:
-
-```python
-GALLERY_STORAGE_DIR_NAME = "persistent_save_image"
-```
+Edit `modules/persistent_save_image/config.py` and **restart ComfyUI** to apply changes. These settings are currently configured in Python rather than through ComfyUI Settings.
 
 ## How persistence works
-Every Persistent Save Image node has a unique `gallery_id`. The identifier is stored redundantly in both the hidden backend widget and the node's serialized properties. This makes the identifier survive normal Workflow saves and Workflow metadata embedded in newly generated PNG files more reliably.
 
-The node does **not** store image bytes inside the Workflow. Instead, the backend stores a small JSON manifest containing references to files already saved in ComfyUI's output directory.
+Each node maintains a `gallery_id`, saved in its Workflow data. After an execution, the backend updates a small JSON manifest referencing the PNG files already stored in ComfyUI's output directory. The Workflow stores the gallery identifier, **not** the gallery images.
 
-A manifest contains information similar to:
-
-```json
-{
-  "version": 1,
-  "gallery_id": "example-gallery-id",
-  "updated_at": 1780000000.0,
-  "images": [
-    {
-      "filename": "ComfyUI_00001_.png",
-      "subfolder": "",
-      "type": "output"
-    }
-  ]
-}
-```
-
-The manifest filename is a SHA-256 hash of the internal `gallery_id`, so manifest filenames will look similar to:
-
-```text
-7fc2d8a2e9f4...e91c.json
-```
-
-## Gallery storage location
-With ComfyUI's default directory structure, gallery manifests are stored in:
+By default, the manifest files are located at:
 
 ```text
 ComfyUI/user/persistent_save_image/
 ```
 
-If ComfyUI is started with a custom user directory, they are stored in:
+If ComfyUI uses a custom user directory, the manifests follow that directory instead. They are stored separately from the plugin installation so ordinary module updates do not replace gallery history.
 
-```text
-<custom-user-directory>/persistent_save_image/
-```
+This allows a saved Workflow to reopen with the current gallery contents without requiring a new Workflow save for each generation. The original PNGs must still exist in the output directory for previews and downloads to work.
 
-Changing `GALLERY_STORAGE_DIR_NAME` in `config.py` changes only the final folder name inside the ComfyUI user directory.
+### Multiple galleries and duplicated nodes
 
-## Reset behavior
-Clicking **Reset Galleria** deletes the JSON manifest for that gallery and clears the node preview.
+Newly created Persistent Save Image nodes receive their own `gallery_id` and independent history. **Copying a node or duplicating a Workflow may also copy its identifier**, making the copies share one gallery. To start an independent gallery, add a fresh node from the node menu.
 
-It does **not** delete PNG files from ComfyUI's `output` directory.
+### Restoring a Workflow from a PNG
 
-After a reset:
-- Previously saved PNG files remain on disk;
-- The node no longer lists those files in its persistent preview;
-- Newly generated images begin a new gallery history using the same `gallery_id`.
+When ComfyUI saves Workflow metadata in a generated PNG, importing that PNG can reconnect the node to its existing gallery. It reconnects to the **current** manifest rather than restoring a historical snapshot from the moment the PNG was saved.
 
-## Download All
-Click **Download All** to start a separate browser download for **each existing image** in that node's current persistent gallery. Files are downloaded individually with their original filenames, **not** bundled into a ZIP and **without** creating subfolders. The browser decides the destination according to its download settings.
-
-- The browser may ask you to **allow multiple downloads** from ComfyUI. That permission prompt is controlled by the browser, not the plugin; blocked downloads can be retried after granting permission in the browser.
-- It does **not** reset the gallery, delete files, or generate new PNGs: images were already saved by ComfyUI.
-- If an image was manually deleted from `output`, it is skipped after checking that the original file still exists. If no image files remain, the node displays an alert.
-- Only images in the **current gallery** (up to `MAX_GALLERY_IMAGES`) are downloaded, not older images that have already rolled out of the gallery.
-- If two images from different ComfyUI output subfolders have the same basename, the browser handles filename collisions according to its usual download rules.
-
-## Filename prefixes and metadata
-The node preserves the normal behavior of ComfyUI's **Save Image** node, including:
-- `filename_prefix`;
-- Dynamic filename replacements supported by ComfyUI;
-- Prompt metadata;
-- Workflow metadata;
-- Output subfolders.
-
-Metadata availability still depends on the relevant ComfyUI settings and on whether metadata saving has been disabled elsewhere in the Workflow or launch configuration.
-
-## What happens if the output folder is deleted?
-Deleting files from ComfyUI's `output` directory does not automatically remove their entries from the gallery manifest.
-
-The JSON manifest will continue to reference those filenames until the gallery is reset or newer images push those references beyond the configured limit.
-
-The visible effect depends on browser state:
-- An image already loaded in the browser may remain visible temporarily because of browser cache;
-- After the page reloads, the Workflow is reopened, or the browser requests the file again, the missing image will fail to load;
-- Restarting ComfyUI does not restore a deleted PNG;
-- **Reset Galleria** clears the stale references immediately.
-
-In other words, the file deletion happens immediately, but a cached thumbnail may remain visible until the browser tries to load it again.
-
-## Multiple Workflows and multiple galleries
-Yes, multiple Workflows can each keep their own persistent galleries.
-
-A typical setup looks like this:
-
-```text
-Workflow A -> gallery_id A -> up to 10 images
-Workflow B -> gallery_id B -> up to 10 images
-Workflow C -> gallery_id C -> up to 10 images
-```
-
-The Workflow stores the `gallery_id`, not the images themselves. Because the manifest is updated independently on the backend, you do not need to save the Workflow again every time new images are generated.
-
-For example:
-1. Save a Workflow while its gallery is empty.
-2. Generate ten images later.
-3. Close the Workflow without saving it again.
-4. Reopen the original saved Workflow.
-5. The node uses the same saved `gallery_id` and restores the ten images from its manifest.
-
-### Important: duplicated nodes and Workflows
-Copying a node may also copy its hidden `gallery_id`.
-
-Duplicating a Workflow, using **Save As**, or copying the node between Workflow tabs may therefore produce two nodes that point to the same gallery:
-
-```text
-Original Workflow  --\
-                     +--> same gallery_id --> shared gallery
-Duplicated Workflow --/
-```
-
-This can be useful when a shared gallery is intentional. For a completely independent gallery, delete the copied node and add a new **Persistent Save Image** node from the node menu. A newly created node receives a new identifier.
-
-## Dragging a generated PNG into ComfyUI
-When ComfyUI metadata saving is enabled, a newly generated PNG contains the normal prompt and Workflow metadata produced by the native Save Image implementation. The node stores its `gallery_id` redundantly in the serialized Workflow so that dragging the PNG back into ComfyUI can reconnect the restored node to the same gallery manifest.
-
-No minimum number of gallery images is required. A gallery containing one or two images should restore in exactly the same way as a full gallery.
-
-The PNG does **not** contain a historical snapshot of the gallery. The imported node reconnects to the **current** manifest associated with that `gallery_id`.
-
-Example:
-1. A PNG is generated when the gallery contains four images.
-2. The same gallery later grows to ten images.
-3. The older PNG is dragged into ComfyUI.
-4. The restored node loads the gallery's current ten images, not the four images that existed when the PNG was created.
-
-The same rule applies in other situations:
-- If the gallery was reset and remains empty, the imported Workflow shows an empty gallery;
-- If the gallery was reset and then received new images, the imported Workflow shows those current images because the `gallery_id` remains the same;
-- If newer images were generated, it shows the latest retained images;
-- If output files were deleted, the manifest may still contain references that no longer load;
-- The imported Workflow shares the same gallery with the original Workflow because both contain the same `gallery_id`.
-
-## Note About Loading Workflows from PNG Files
-When a PNG generated by Persistent Save Image is dragged into ComfyUI, the Workflow and its gallery_id are restored correctly. However, depending on the ComfyUI frontend version, the gallery may initially appear empty.
-
-This happens because importing a Workflow from a PNG does not always trigger the same frontend update event that occurs after a node execution. The gallery is still associated with the correct persistent storage, but its images may not be requested and rendered immediately.
-
-Running the Workflow once, or executing any generation that includes the Persistent Save Image node, will trigger the update and restore the existing gallery images.
-
-No additional images are required, and the gallery data has not been lost. This is only a temporary frontend refresh behavior when loading Workflows from PNG metadata.
+Depending on the ComfyUI frontend version, the gallery may initially appear empty after a PNG import. Running the Workflow once can trigger the preview refresh; the stored gallery is not necessarily lost.
 
 ## Troubleshooting
 
-### The node does not appear
-- Confirm that the folder is located directly under `ComfyUI/custom_nodes/`.
-- Restart ComfyUI completely.
-- Check the terminal for Python import errors.
-- Hard-refresh the browser with `Ctrl+F5`.
+| Issue | What to check |
+| --- | --- |
+| Node does not appear | Confirm the VicNodes installation, restart ComfyUI, and hard-refresh the browser (`Ctrl+F5`). |
+| Gallery does not restore | Check that the output PNGs still exist and the ComfyUI user directory is writable. |
+| Two nodes display the same gallery | They may share a copied `gallery_id`; create a new node for a separate gallery. |
+| Deleted images remain visible | Browser caching may retain thumbnails. Reload the page or use **Reset Gallery** to clear stale references. |
+| Download All does not download every image | Allow multiple downloads for your ComfyUI site in the browser, and check whether any original PNGs were removed. |
 
-### The gallery does not restore
-- Confirm that the PNG files still exist in ComfyUI's `output` directory.
-- Confirm that the ComfyUI user directory is writable.
-- Check whether the manifest exists under `user/persistent_save_image/`.
-- Restart ComfyUI and hard-refresh the browser after updating the package.
-- For PNG drag-and-drop tests, generate a new PNG with the current build.
-- Check the browser developer console and the ComfyUI terminal for errors.
+**Reset Gallery does not delete output images.** It only removes the corresponding gallery manifest/history. Conversely, deleting the PNGs from `output` does not automatically remove their JSON references until they are reset or replaced by newer entries.
 
-### Two nodes show the same images
-The nodes most likely share the same copied `gallery_id`. Remove one of them and create a fresh Persistent Save Image node to generate an independent gallery identifier.
+## Acknowledgment
 
-### Deleted images still appear temporarily
-The browser may still be displaying cached thumbnails. Reload the page or click **Reset Galleria** to clear the gallery references.
+Persistent Save Image builds on ComfyUI's native Save Image behavior. Credit to the ComfyUI project and its contributors for the underlying backend and frontend functionality.
 
-## Technical notes
-- Manifests are written atomically to reduce the chance of corruption.
-- Gallery access is protected by a backend lock for concurrent queued executions.
-- Duplicate image references are removed while preserving the newest occurrence.
-- Only the most recent `MAX_GALLERY_IMAGES` references are retained.
-- A corrupt or missing manifest does not prevent image generation.
-- The frontend periodically refreshes active Persistent Save Image nodes and also refreshes them when the browser regains focus or becomes visible again.
+## Sources
+
+- [ComfyUI — official repository](https://github.com/comfyanonymous/ComfyUI) — native `SaveImage` implementation, output paths, and Workflow metadata handling.
+- [ComfyUI Frontend — official repository](https://github.com/Comfy-Org/ComfyUI_frontend) — native node UI, preview grid, and image viewer integration.
 
 ## License
-See [LICENSE](LICENSE).
+
+See the [VicNodes LICENSE](../../LICENSE).

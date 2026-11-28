@@ -1,42 +1,73 @@
 <div align="center">
 
-# ComfyUI Style String Injector
-**A visual style gallery and native CLIP conditioning encoder for ComfyUI.**
+# Style String Injector
+**Browse visual styles, inject their prompts, and encode conditioning with native ComfyUI nodes.**
 
-![ComfyUI Style String Injector Screenshot](./images/main.png)
+![Style String Injector Workflow](./images/main.png)
+
 </div>
 
-A visual style gallery and native CLIP conditioning encoder for ComfyUI.
+Style String Injector is a VicNodes module that combines an editable positive prompt with a selected style from a local text-and-image library. The gallery displays the style's reference image and the exact text to be injected before applying it.
 
-I’ve included a few styles as an example.
+## Latest release
 
-# Features
-- CLIP input plus **Conditioning Positive**, **Conditioning Negative** and **Conditioning Zero Out** outputs.
-- Style dropdown with **None** as default and built-in search.
-- **Select Style**: full-width VicNodes dark outlined button, styled like Persistent Save Image.
-- In the gallery, hover to preview a style photograph and the full text being injected. Search, choose or refresh styles.
-- Inject before or after the editable **Positive** field; **Negative** remains unchanged.
-- Read-only live **Preview** for the combined positive prompt.
-- Uses ComfyUI native `CLIPTextEncode` and `ConditioningZeroOut`.
-- Local `.txt` + `.png/.jpg/.jpeg/.webp` pairs; no external requirements.
+### 1.0
+- Initial commit.
 
-# Style library
-Place two files with the same filename (other than extension) inside **`modules/style_string_injector/styles/`**:
+## Features
+
+- Searchable style selector with **None** selected by default.
+- **Select Style** gallery with an image preview, the style's full prompt, search, and **Refresh Styles**.
+- Live, read-only **Preview** of the combined positive prompt.
+- Style injection **Before** or **After** the positive prompt; the negative prompt is never modified.
+- Native ComfyUI conditioning through `CLIPTextEncode` and `ConditioningZeroOut`.
+
+## Inputs
+
+| Input | Description |
+| --- | --- |
+| `clip` | CLIP encoder used for both positive and negative conditioning. |
+| `style` | Style name from the local library; **None** disables injection. |
+| `inject_position` | **Before** (default) or **After** the positive prompt. |
+| `positive` | Editable positive prompt. |
+| `negative` | Editable negative prompt, encoded separately without style injection. |
+| `preview` | Read-only display of the final positive text, including the selected style. |
+
+## Outputs
+
+| Output | Description |
+| --- | --- |
+| `Conditioning Positive` | Encoded positive prompt with the selected style, if any. |
+| `Conditioning Negative` | Encoded negative prompt, unchanged by style selection. |
+| `Conditioning Zero Out` | Native `ConditioningZeroOut` applied to the positive conditioning. Useful for workflows that require a zeroed conditioning input instead of a negative prompt. |
+
+## Style Library
+
+Add a UTF-8 `.txt` file and a reference image with the **same filename stem** to:
+
+`modules/style_string_injector/styles/`
 
 ```text
-Vintage Photo.txt
-Vintage Photo.webp
+styles/
+├── Vintage Photo.txt
+├── Vintage Photo.webp
+├── Soft Daylight.txt
+└── Soft Daylight.png
 ```
 
-The filename `Vintage Photo` becomes the style label. Use UTF-8 in the text file. Supported image extensions: `.png`, `.jpg`, `.jpeg`, `.webp`.
+The filename becomes the name shown in the style selector and gallery. Supported image formats are `.png`, `.jpg`, `.jpeg`, and `.webp`. Only complete text-and-image pairs appear in the library; `None` is always available.
 
-You can update the styles in an already open Workflow using **Select Style > Refresh Styles**. The browser gallery is read-only; new styles must be added to disk.
+Click **Select Style** to browse styles. Hover over an entry to preview its image and full injection text, then **click a style to apply it immediately**, or use **Apply Style** to apply whichever style is currently previewed. Use the search field to narrow the list, or **Refresh Styles** after adding or editing files in the styles directory. The gallery is read-only: styles are managed directly in the folder.
 
-# Sources
-- [Z-Image PowerNodes — concept and style browser reference](https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes)
-- [ComfyUI native nodes — CLIPTextEncode, ConditioningZeroOut](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py)
-- [ComfyUI frontend extension docs](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/extensions/core.md)
-- [ComfyUI widget serialization guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/WIDGET_SERIALIZATION.md)
+**Note:** The style is injected only into the positive text. `Before` and `After` control its position relative to that text; the negative text and its conditioning remain independent. A missing or invalid selected style must be corrected in the styles directory before execution.
 
-# License
-See [LICENSE](LICENSE).
+## Sources
+
+- [ComfyUI Z-Image PowerNodes](https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes) — original style-injection and style-browser inspiration. Thanks to **martin-rizzo** for the reference concept.
+- [ComfyUI native nodes (`nodes.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — `CLIPTextEncode` and `ConditioningZeroOut` implementations.
+- [ComfyUI frontend extension documentation](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/extensions/core.md) — frontend extension architecture and hooks.
+- [ComfyUI widget serialization guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/WIDGET_SERIALIZATION.md) — persistence and prompt-serialization behavior for UI widgets.
+
+## License
+
+See the [VicNodes LICENSE](../../LICENSE).

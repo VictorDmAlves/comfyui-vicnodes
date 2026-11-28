@@ -1,72 +1,88 @@
 <div align="center">
 
-# ComfyUI VAE Encode Resize
-**A compact IMG2IMG utility that combine native VAE Encoding with image sizing.**
+# VAE Encode (Resize)
 
-![ComfyUI VAE Encode Resize Screenshot](./images/main.png)
+**Resize, reframe, and encode images for IMG2IMG — all in one compact node.**
+
+![VAE Encode (Resize) Workflow](./images/main.png)
+
 </div>
 
-A compact **IMG2IMG** utility for ComfyUI that combines image sizing, native VAE encoding, and native latent batch repetition into one node.
+**VAE Encode (Resize)** combines image resizing, native ComfyUI VAE encoding, and optional latent batch repetition. Set the output size, choose how the image fits the target dimensions, and send the resulting `LATENT` directly to your sampler — without adding separate resize or latent-repeat nodes.
 
-Connect your image and VAE to **VAE Encode (Resize)** and send the `latent` output directly to a sampler.
+## Latest release
 
-# Workflow
+### 1.0
+- Initial commit.
+
+## Workflow
+
+The screenshot above demonstrates a **768 × 768 → 1024 × 1024** resize through a simple VAE encode/decode round trip. It makes the size change visible without requiring a sampler.
+
+For a typical **IMG2IMG** Workflow, connect the node as follows:
 
 ```text
 Load Image / IMAGE ──┐
                      ├── VAE Encode (Resize) ── LATENT ── KSampler
-VAE Loader / VAE ────┘
+Load VAE   / VAE ────┘
 ```
 
-**Inputs:** `pixels` (`IMAGE`) and `vae` (`VAE`). 
-**Output:** `latent` (`LATENT`). 
+**Inputs:** `pixels` (`IMAGE`), `vae` (`VAE`)  
+**Output:** `latent` (`LATENT`)
 
-# Settings
-| Setting | Default | Description |
+## Parameters
+
+| Parameter | Default | Description |
 | --- | --- | --- |
-| `width` | `0` | Target width in pixels; `0` means automatic/source-based sizing. |
-| `height` | `0` | Target height in pixels; `0` means automatic/source-based sizing. |
-| `upscale_method` | `bicubic` | `nearest-exact`, `bilinear`, `area`, `bicubic`, `lanczos`. |
-| `keep_proportional` | `stretch` | Controls the relationship between source and target aspect ratios. |
-| `crop_position` | `center` | `center`, `top`, `bottom`, `left`, `right`; affects crop and padding placement. |
-| `latent_amount` | `1` | Repeats the **already encoded** latent batch, matching native `RepeatLatentBatch`. Max 64. |
-| `divisible_by` | `8` | Rounds final pixel dimensions down to a multiple; `0` or `1` disables this. |
-| `device` | `cpu` | Runs pixel resizing/padding on CPU or GPU; VAE encoding still uses normal ComfyUI VAE device handling. |
+| `width` | `0` | Target width in pixels. `0` uses source-based/automatic sizing. |
+| `height` | `0` | Target height in pixels. `0` uses source-based/automatic sizing. |
+| `upscale_method` | `bicubic` | Interpolation method: `nearest-exact`, `bilinear`, `area`, `bicubic`, or `lanczos`. |
+| `keep_proportional` | `stretch` | Controls how the source image is fitted, cropped, or padded to the target dimensions. |
+| `crop_position` | `center` | Position for cropping or padding: `center`, `top`, `bottom`, `left`, or `right`. |
+| `latent_amount` | `1` | Repeats the **encoded latent batch** using native `RepeatLatentBatch`. Range: `1–64`. |
+| `divisible_by` | `8` | Rounds output image dimensions **down** to a multiple. `0` or `1` disables rounding. |
+| `device` | `cpu` | Device for image resizing and padding (`cpu` or `gpu`). VAE encoding follows ComfyUI's normal device handling. |
 
-# Aspect ratio options
-| Mode | Result |
+## Aspect Ratio Modes
+
+| Mode | Behavior |
 | --- | --- |
-| `stretch` | Scale to the chosen width/height, even if the aspect ratio changes. |
-| `resize` | Fit inside the specified dimensions while preserving aspect ratio, **without** a border; output can be smaller than the target canvas. |
-| `pad` | Fit with aspect ratio preserved, then fill remaining space with **black**. |
-| `pad_edge` | Fit and fill borders using the **mean color** of each image edge. |
-| `pad_edge_pixel` | Fit and repeat exact edge pixels across the border. |
-| `crop` | Crop to the desired aspect ratio using `crop_position`, then resize. |
-| `pillarbox_blur` | Fit and fill the remaining space with a dimmed, blurred copy of the image. |
-| `total_pixels` | Treat `width × height` as a total pixel budget, then derive size from the source aspect ratio. |
+| `stretch` | Resize to the chosen width and height, even if the image is distorted. |
+| `resize` | Preserve aspect ratio and fit **within** the target dimensions; the result may be smaller than the target canvas. |
+| `pad` | Preserve aspect ratio and fill unused canvas space with solid black. |
+| `pad_edge` | Fill unused space with the **mean color** of the corresponding image edges. |
+| `pad_edge_pixel` | Extend the outermost pixels to fill unused space. |
+| `crop` | Crop to the target aspect ratio at the chosen `crop_position`, then resize. |
+| `pillarbox_blur` | Fill unused space with a dimmed, blurred version of the image. |
+| `total_pixels` | Treat `width × height` as a pixel budget and derive dimensions from the source aspect ratio. |
 
-**Auto dimensions:** `width=0, height=0` preserves source dimensions (subject to `divisible_by`). When `stretch` or `crop` has one dimension set to `0`, that axis keeps its source size. In aspect-preserving modes, a missing dimension is inferred from the source ratio.
-**Padding color:** `pad` currently uses solid black, deliberately avoiding an extra widget.
-**Lanczos:** ComfyUI's native Lanczos upscaling requires CPU. Select `device=cpu`, or switch to a different interpolation for GPU.
-**VAE compatibility:** Models can require a specific pixel-size multiple. For those VAEs, choose a compatible `divisible_by` (often 8, 16 or 32). This control applies to image dimensions *before* encoding; it does not resize latent tensors directly.
+## Notes
 
-# Implementation
-- Uses `comfy.utils.common_upscale` for interpolation.
-- Uses ComfyUI's own `nodes.VAEEncode` for encoding.
-- Uses ComfyUI's own `nodes.RepeatLatentBatch` **after encoding**.
-- Implements framing via standard PyTorch tensor operations, without importing KJNodes.
-- Preserves incoming image batches; an existing batch of `B` images and `latent_amount=N` produces `B × N` latent items.
-- Requires no extra Python packages beyond the dependencies already used by ComfyUI.
-- Registers as `VicVAEEncodeResize`, avoiding collisions with native nodes and existing Workflows.
+- **Automatic dimensions:** `width=0` and `height=0` preserve source dimensions, subject to `divisible_by`. When only one dimension is `0`, `stretch` and `crop` retain the original size along that axis; aspect-preserving modes infer the missing dimension.
+- **Divisibility:** The adjustment happens **before VAE encoding**, on the image dimensions — not directly on the latent tensor. Some VAEs require dimensions divisible by `8`, `16`, `32`, or another value.
+- **Lanczos interpolation:** ComfyUI's native Lanczos implementation requires `device=cpu` when resizing. Use another interpolation method for GPU-based resizing.
+- **Solid padding:** `pad` uses black by design, without introducing an additional color parameter.
+- **Batch repetition:** `latent_amount` runs **after encoding**. If the input image batch contains `B` images and `latent_amount=N`, the result contains `B × N` latents, without running VAE Encode `N` times.
 
-# Sources
+## Technical Details
+
+- Uses ComfyUI's `comfy.utils.common_upscale` for image interpolation.
+- Calls the native `nodes.VAEEncode` for encoding and `nodes.RepeatLatentBatch` for optional latent repetition.
+- Uses PyTorch tensor operations for crop and padding modes, with **no KJNodes runtime dependency**.
+- Requires no additional Python packages beyond those used by ComfyUI.
+- Registers as `VicVAEEncodeResize` to avoid collisions and preserve compatibility with existing Workflows.
+- Distributed as part of **VicNodes**, not as a separate Standalone node.
+
+## Sources
+
 - [ComfyUI — native `VAEEncode` and `RepeatLatentBatch` (`nodes.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py)
 - [ComfyUI — native image interpolation (`comfy/utils.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/utils.py)
 - [ComfyUI-KJNodes — `ImageResizeKJv2` / Resize Image v2](https://github.com/kijai/ComfyUI-KJNodes/blob/main/nodes/image_nodes.py)
 - [ComfyUI-KJNodes — `ImagePadKJ` reference for border modes](https://github.com/kijai/ComfyUI-KJNodes/blob/main/nodes/image_nodes.py)
 - [ComfyUI documentation — Custom Nodes](https://docs.comfy.org/custom-nodes/overview)
 
-The resizing and padding integration in this project is independently written using native ComfyUI/PyTorch primitives. The KJNodes references document the user-facing mode semantics.
+The image-fitting modes were designed with reference to **KJNodes** behavior. This integration is implemented independently with native ComfyUI and PyTorch operations. Thanks to the ComfyUI and KJNodes authors for their work.
 
-# License
-See [LICENSE](LICENSE).
+## License
+
+See the [VicNodes LICENSE](../../LICENSE).

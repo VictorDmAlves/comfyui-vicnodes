@@ -1,64 +1,67 @@
 <div align="center">
 
-# ComfyUI Unified Model Loader
-**A compact ComfyUI node that combines the four native nodes in one.**
+# Unified Model Loader
 
-![ComfyUI Unified Model Loader overview](./images/main.png)
+**Native diffusion model, Single/Dual CLIP, VAE, and up to four LoRAs in one node.**
+
+![Unified Model Loader Workflow](images/main.png)
+
 </div>
 
-A compact ComfyUI custom node that combines the native **Load Diffusion Model**, **Load CLIP**, **Load CLIP (Dual)**, **Load VAE** and four sequential **Load LoRA** operations into a single node.
+The **Unified Model Loader** brings ComfyUI's native model-loading operations into a single node with three outputs: `MODEL`, `CLIP`, and `VAE`. It reuses ComfyUI's existing loaders rather than implementing a separate loading or LoRA-patching engine.
 
-This project **delegates the actual loading and LoRA patching to ComfyUI's built-in nodes**. It does not implement its own model loading, quantization, CLIP recipe or LoRA algorithm.
+## Latest release
 
-# Features
-- Three native output types: `MODEL`, `CLIP`, and `VAE`.
-- Select a diffusion model and its native `weight_dtype` options.
-- Choose `Single` CLIP or `Dual` CLIP. The second encoder and the appropriate CLIP type selector are displayed only in Dual mode (when the optional JS extension is active).
-- CLIP type lists are read directly from the installed ComfyUI core nodes. This includes additional types such as `moss_image` **when the installed ComfyUI version supports them**.
-- Native VAE selector, including any VAE variants supported by the current core VAELoader.
-- Four LoRA slots in order `01 -> 02 -> 03 -> 04`; choose `None` or a strength of `0` to skip.
-- One strength per LoRA applied to **both** the MODEL and CLIP, following native `LoraLoader` behavior.
-- No external Python dependencies.
+### 1.0
+- Initial commit.
 
-# Usage
+## Features
 
-## MOSS Image example
-- `clip_mode`: `Single`.
-- `clip_type_single`: `moss_image` (only if supported by your installed ComfyUI).
-- Choose the matching MOSS diffusion model, Qwen text encoder and VAE.
-- Up to 4 LoRAs, with individual strengths.
+| Component | Description |
+| --- | --- |
+| Diffusion model | Select a model and its native `weight_dtype` setting. |
+| CLIP | Switch between `Single` and `Dual` encoders, using the CLIP types supported by your installed ComfyUI. |
+| CLIP device | Use the native `clip_device` selection. |
+| VAE | Select a VAE through ComfyUI's native loader. |
+| LoRAs | Configure up to four LoRAs, applied sequentially from `01` to `04`. |
+| Strength | Set one strength per LoRA, applied equally to `MODEL` and `CLIP`. |
+| Outputs | `MODEL`, `CLIP`, and `VAE`. |
 
-## FLUX.1 example
-- `clip_mode`: `Dual`.
-- `clip_type_dual`: `flux`.
-- `clip_name_1`: a matching `clip_l` file.
-- `clip_name_2`: a matching `t5xxl` file.
-- Choose the corresponding FLUX diffusion model and VAE.
+The interface shows only the relevant CLIP settings for the selected mode. Manually resized node dimensions are preserved when switching CLIP modes and reloading a Workflow.
 
-The correct model, encoder and VAE combinations are still your responsibility. The node intentionally does not guess a model architecture based on a filename.
+## Usage
 
-# Implementation notes
-Native operations called:
-- `nodes.UNETLoader.load_unet`.
-- `nodes.CLIPLoader.load_clip` or `nodes.DualCLIPLoader.load_clip`.
-- `nodes.VAELoader.load_vae`.
-- `nodes.LoraLoader.load_lora` (one instance per LoRA slot, in sequence).
+Select a diffusion model and `weight_dtype`, choose the appropriate CLIP mode and encoder files, then select a compatible VAE. Add LoRAs only when needed; slots set to `None` or a strength of `0` are skipped.
 
-The core native LoRA loader caches the last LoRA it loaded per instance. The unified node does **not** keep additional strong references to already loaded MODEL, CLIP or VAE objects. Core ComfyUI manages normal model unloading and lifecycle.
+| Model example | CLIP configuration |
+| --- | --- |
+| **MOSS Image** | Set `clip_mode` to `Single` and `clip_type_single` to `moss_image`, if available in your ComfyUI version. Select the matching MOSS diffusion model, text encoder, and VAE. |
+| **FLUX.1** | Set `clip_mode` to `Dual` and `clip_type_dual` to `flux`. Select the matching `clip_l` and `t5xxl` encoders in `clip_name_1` and `clip_name_2`. |
 
-**Trade-off:** Because all native operations are now one node, changing any setting may re-execute the entire node. A separate loader graph can sometimes reuse more cached intermediate results.
+**Note:** This node loads a diffusion model, CLIP, and VAE as separate components; it is not a full-checkpoint loader. Model and encoder compatibility depends on your selected files and the native support available in ComfyUI.
 
-# Compatibility
-Designed for ComfyUI versions that provide the native `UNETLoader`, `CLIPLoader`, `DualCLIPLoader`, `VAELoader` and `LoraLoader` classes. Check that the selected CLIP `type` is supported by the ComfyUI version installed locally. Specific model families depend on upstream support, not on an added custom backend.
+## Implementation Notes
 
-# Sources
-- [ComfyUI (official repository)](https://github.com/Comfy-Org/ComfyUI) — Original project and core functionality.
-- [Load Diffusion Model (`UNETLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native diffusion model loading and weight dtype handling.
-- [CLIP Loader / Dual CLIP Loader (`CLIPLoader`, `DualCLIPLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native single and dual text encoder loading.
-- [VAE Loader (`VAELoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native VAE loading.
-- [LoRA Loader (`LoraLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native LoRA application to MODEL and CLIP.
+The node calls the following ComfyUI core loaders:
 
-All credits for the underlying model-loading implementations belong to the ComfyUI developers. The Unified Model Loader provides a consolidated interface and four-slot LoRA management without introducing a separate loading engine.
+- `UNETLoader.load_unet` for diffusion models.
+- `CLIPLoader.load_clip` or `DualCLIPLoader.load_clip` for text encoders.
+- `VAELoader.load_vae` for the VAE.
+- `LoraLoader.load_lora` for each enabled LoRA slot, in order.
 
-# License
-See [LICENSE](LICENSE).
+It uses four native LoRA loader instances and relies on ComfyUI's standard handling of loaded model objects. No additional Python dependencies are required.
+
+Because these operations are combined into one node, changing a setting may cause the entire node to run again. Separate loaders can sometimes reuse more cached intermediate outputs.
+
+## Sources
+
+- [Load Diffusion Model (`UNETLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Diffusion model loading and weight dtype handling.
+- [Load CLIP / Load CLIP (Dual) (`CLIPLoader`, `DualCLIPLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Single and dual text encoder loading.
+- [Load VAE (`VAELoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — VAE loading.
+- [Load LoRA (`LoraLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — LoRA application to the model and CLIP.
+
+Thanks to the **ComfyUI developers** for the underlying loading infrastructure. Unified Model Loader consolidates these capabilities into a streamlined interface without replacing their implementations.
+
+## License
+
+See the [VicNodes LICENSE](../../LICENSE).
