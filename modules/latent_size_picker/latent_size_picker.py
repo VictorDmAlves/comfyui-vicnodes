@@ -311,7 +311,14 @@ def _run_native_model_adjustment(model, latent, profile, width, height):
             f"ComfyUI returned {shape!r} for {profile}, "
             f"but expected {expected_shape}. Check the native ComfyUI version."
         )
-    return {**latent, "samples": samples}
+    # EmptyLatentImage supplies downscale_ratio_spacial=8. After the native
+    # conversion the samples already use the *model's* downscale ratio (16x
+    # for Qwen Image 2.1 and 32x for Hunyuan Image 2.1). Keep the metadata in
+    # sync: KSampler and custom samplers invoke fix_empty_latent_channels once
+    # more. Leaving the original 8x marker would halve (or quarter) the
+    # spatial dimensions a second time, causing undersized decoded images.
+    return {**latent, "samples": samples,
+            "downscale_ratio_spacial": expected_downscale}
 
 
 class LatentSizePicker:

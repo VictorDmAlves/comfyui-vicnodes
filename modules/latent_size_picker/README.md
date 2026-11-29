@@ -14,8 +14,10 @@ This combines the resolution picker and model-specific empty-latent selection in
 
 ## Latest release
 
-### 1.0
-- Initial commit.
+### 1.0.1
+- Fix fir Qwen Image 2.1: Fixed an issue where generated images had half the selected width and height (e.g., 896×1152 incorrectly producing 448×576).
+- Fix for Hunyuan Image 2.1: Corrected latent compression metadata to prevent unintended resolution scaling.
+- Fix for Native Latent Handling: Updated compression metadata to correctly reflect the model's architecture (16× for Qwen Image 2.1 and 32× for Hunyuan Image 2.1).
 
 ## Quick start
 
@@ -40,7 +42,7 @@ This combines the resolution picker and model-specific empty-latent selection in
 | WAN 2.1 / WAN 2.2 14B (single image) | Wan21 (temporal model) | `EmptyLatentImage`; adapted by `KSampler` | Picker output: 4D, 4 channels, 8×; sampler adapts to 5D, 16 channels, 1 frame |
 | WAN 2.2 TI2V 5B (single image) | Wan22 (temporal model) | `Wan22ImageToVideoLatent` empty-image path, fixed internally to `length=1` | 5D, 48 channels, 16×, 1 frame |
 
-The Qwen Image 2.1 and Hunyuan Image 2.1 paths use **ComfyUI's native empty-latent conversion**. For WAN 2.1/2.2 14B single-image generation, the picker deliberately returns the same standard empty latent used by the Essentials-style picker, letting the sampler perform its native conversion. For WAN 2.2 TI2V 5B, the native path produces one temporal slice; `batch_size` still controls the number of images.
+The Qwen Image 2.1 and Hunyuan Image 2.1 paths use **ComfyUI's native empty-latent conversion**, retaining the correct 16× or 32× spatial-scale metadata so a downstream sampler does not resize the latent again. For WAN 2.1/2.2 14B single-image generation, the picker deliberately returns the same standard empty latent used by the Essentials-style picker, letting the sampler perform its native conversion. For WAN 2.2 TI2V 5B, the native path produces one temporal slice; `batch_size` still controls the number of images.
 
 ## Inputs
 

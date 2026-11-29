@@ -1,0 +1,12 @@
+{
+  "security": {
+    "allowed_read_paths": [
+      "C:/path/to/read"
+    ],
+    "allowed_write_paths": [
+      "C:/path/to/write"
+    ],
+    "allow_comfyui_input": true,
+    "allow_comfyui_output": true
+  }
+}

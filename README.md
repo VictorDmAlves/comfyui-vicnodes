@@ -35,21 +35,22 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Unified Model Loader](./modules/unified_model_loader) (v1.0).
 - [Experiment Studio](./modules/experiment_studio) (v1.2.2).
 - [Style String Injector](./modules/style_string_injector) (v1.0).
-- [Latent Size Picker](./modules/latent_size_picker) (v1.0).
+- [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
 - [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
 - [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
 - [Fast Groups Control](./modules/fast_groups_control) (v1.0.1).
 - [Video Tools](./modules/video_tools) (v1.0).
 - [Node Follow Path](./modules/node_follow_path) (v1.0).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
+- [Image and Text Tools](./modules/image_text_tools) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.1.5
-- Big overhaul README revisions across all nodes.
-- Add Workflow Capture module.
+### 1.1.6
+- Add Image and Text Tools nodes.
+- Update Latent Size Picker node.
 
 ## Installation
 
