@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~150MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~180MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -43,14 +43,14 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Node Follow Path](./modules/node_follow_path) (v1.0).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
 - [Image and Text Tools](./modules/image_text_tools) (v1.0).
+- [Execution Flow](./modules/execution_flow) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.1.6
-- Add Image and Text Tools nodes.
-- Update Latent Size Picker node.
+### 1.1.7
+- Add Execution Flow feature.
 
 ## Installation
 
@@ -80,6 +80,10 @@ Make sure to restart your ComfyUI first.
 You can find the nodes via the following path:
 - `Nodes>Comfy Nodes>VicNodes`
 - `Nodes>Extensions>VicNodes`
+
+Some features are built directly into the context menu of each node.
+
+Some features can be modified directly via ComfyUI Settings; simply navigate to the following location: `ComfyUI > Settings > Other > VicNodes`.
 
 ## License
 
