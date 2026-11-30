@@ -10,6 +10,29 @@ const nodeAt = (g, key) => g?.getNodeById?.(key) ?? g?.getNodeById?.(Number(key)
 const linkAt = (g, key) => g?.getLink?.(key) ?? get(g?.links, key) ?? get(g?._links, key);
 const rerouteAt = (g, key) => g?.getReroute?.(key) ?? get(g?.reroutes, key) ?? get(g?._reroutes, key);
 const isRelay = n => !!n && /^(?:reroute(?:\s*\([^)]*\))?|rgthree[ /]reroute)$/i.test(String(n.type ?? n.comfyClass ?? n.constructor?.type ?? "")) && (n.inputs?.length ?? 0) === 1;
+// LiteGraph execution modes: NEVER (mute) = 2, BYPASS = 4.
+const isMuted = n => Number(n?.mode) === 2;
+const isBypass = n => Number(n?.mode) === 4;
+const transparent = n => !isMuted(n) && (isRelay(n) || isBypass(n));
+const inputType = (graph, link) => nodeAt(graph, link.target_id)?.inputs?.[link.target_slot]?.type ?? link.type;
+function compatible(a, b) {
+    const native = globalThis.LiteGraph?.isValidConnection;
+    if (typeof native === "function") return native.call(globalThis.LiteGraph, a, b);
+    if (a == null || b == null || a === "*" || b === "*" || a === "" || b === "" || a === 0 || b === 0 || a === b) return true;
+    const left = String(a).toLowerCase().split(","), right = String(b).toLowerCase().split(",");
+    return left.some(t => right.includes(t) || t === "*") || right.includes("*");
+}
+// Match the frontend's ExecutableNodeDTO bypass selection. Do not substitute
+// another connected input when the selected slot is unconnected.
+export function bypassSlot(node, outputSlot, wantedType) {
+    const inputs = node.inputs ?? [], output = node.outputs?.[outputSlot];
+    if (!output || !inputs.length) return -1;
+    if (wantedType === "*" || wantedType === "") return outputSlot < inputs.length ? outputSlot : 0;
+    const matches = input => compatible(input.type, output.type) && compatible(input.type, wantedType);
+    if (inputs[outputSlot] && matches(inputs[outputSlot])) return outputSlot;
+    const exact = inputs.findIndex(input => input.type === wantedType);
+    return exact !== -1 ? exact : inputs.findIndex(matches);
+}
 const inputIds = n => (n?.inputs ?? []).map(s => s?.link).filter(x => x != null);
 const outputIds = n => (n?.outputs ?? []).flatMap(s => s?.links ?? []).filter(x => x != null);
 const linkKey = l => `l:${id(l.id)}`;
@@ -20,7 +43,7 @@ const safeNum = (v, d) => Number.isFinite(Number(v)) ? Number(v) : d;
 export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = null) {
     const links = new Map(), segments = new Map(), nodes = new Set(), slots = new Map();
     const active = activeId == null ? null : nodeAt(graph, activeId);
-    const visit = new Set();
+    const visit = new Set(), firstSegments = new Map(), bridges = new Map();
     function add(link, kind) {
         if (!link || link.id == null) return false;
         const k = linkKey(link), old = links.get(k);
@@ -41,6 +64,7 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
             preceding = rk;
         }
         segments.set(k, { kind, link, previous: preceding });
+        firstSegments.set(k, chain.length ? routeKey(chain[0]) : k);
         for (const [nid, out, slot] of [[link.origin_id, true, link.origin_slot], [link.target_id, false, link.target_slot]]) {
             const n = nodeAt(graph, nid);
             if (!n) continue;
@@ -50,44 +74,86 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
         }
         return true;
     }
-    function traverse(seed, upstream, recursive, kind) {
-        const stack = [...seed];
-        while (stack.length) {
-            const l = linkAt(graph, stack.pop());
-            if (!l) continue;
-            const key = `${kind}:${upstream}:${id(l.id)}`;
-            if (visit.has(key)) continue;
-            visit.add(key); add(l, kind);
-            const n = nodeAt(graph, upstream ? l.origin_id : l.target_id);
-            if (n && (isRelay(n) || (upstream && recursive))) {
-                const more = upstream ? inputIds(n) : outputIds(n);
-                for (const next of more) stack.push(next);
-            }
+    // Trace backwards through transparent nodes using the destination input type.
+    // A bypass with no valid upstream connection carries no data.
+    function trace(seed) {
+        const path = [], seen = new Set();
+        let l = linkAt(graph, seed), wanted = l && inputType(graph, l), bypass = false;
+        while (l && !seen.has(linkKey(l))) {
+            seen.add(linkKey(l)); path.push(l);
+            const n = nodeAt(graph, l.origin_id);
+            if (!n || isMuted(n)) return { path: [], source: null };
+            if (!transparent(n)) return { path, source: n };
+            const slot = isBypass(n) ? bypassSlot(n, l.origin_slot, wanted) : 0;
+            if (isBypass(n)) { bypass = true; wanted = n.inputs?.[slot]?.type; }
+            const incoming = slot < 0 ? null : n.inputs?.[slot]?.link;
+            l = incoming == null ? null : linkAt(graph, incoming);
+        }
+        // Preserve legacy Reroute-only handling for incomplete/cyclic graphs.
+        return { path: bypass ? [] : path, source: null };
+    }
+    function addPath(path, kind) {
+        for (const l of path) add(l, kind);
+        for (let i = 0; i + 1 < path.length; i++) {
+            const out = linkKey(path[i]), incoming = linkKey(path[i+1]);
+            const old = bridges.get(out);
+            if (!old || (old.kind !== "active" && kind === "active")) bridges.set(out, { incoming, kind });
         }
     }
-    if (active) {
+    function upstream(seed, recursive, kind) {
+        const stack = [...seed];
+        while (stack.length) {
+            const key = `${kind}:up:${id(stack[stack.length-1])}`;
+            const next = stack.pop();
+            if (visit.has(key)) continue;
+            visit.add(key);
+            const { path, source } = trace(next);
+            addPath(path, kind);
+            if (recursive && source) stack.push(...inputIds(source));
+        }
+    }
+    function downstream(node, kind) {
+        const seeds = outputIds(node), seedKeys = new Set(seeds.map(id));
+        const stack = [...seeds], seen = new Set();
+        while (stack.length) {
+            const next = stack.pop(), key = id(next);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const l = linkAt(graph, next);
+            if (!l) continue;
+            const target = nodeAt(graph, l.target_id);
+            if (!target || isMuted(target)) continue;
+            if (transparent(target)) {
+                const more = outputIds(target);
+                if (more.length || isBypass(target)) { stack.push(...more); continue; }
+            }
+            // Resolve each terminal branch backwards, so a multi-input bypass
+            // never forwards a different input merely because it is connected.
+            const { path, source } = trace(next);
+            if (source && id(source.id) === id(node.id) && seedKeys.has(id(path.at(-1)?.id))) addPath(path, kind);
+        }
+    }
+    if (active && !isMuted(active) && !isBypass(active)) {
         nodes.add(id(activeId));
-        traverse(inputIds(active), true, mode === "Execution Path", "active");
-        if (mode === "Direct Connections") traverse(outputIds(active), false, false, "active");
+        upstream(inputIds(active), mode === "Execution Path", "active");
+        if (mode === "Direct Connections") downstream(active, "active");
     }
     if (previousId != null && id(previousId) !== id(activeId)) {
         const previous = nodeAt(graph, previousId);
-        if (previous) traverse(outputIds(previous), false, false, "complete");
+        if (previous && !isMuted(previous) && !isBypass(previous)) downstream(previous, "complete");
     }
-    // Bridge separate legacy links so that phase is continuous through relay nodes.
-    for (const [k, entry] of segments) {
-        if (entry.previous) continue;
-        const origin = nodeAt(graph, entry.link.origin_id);
-        if (!isRelay(origin)) continue;
-        const incoming = linkAt(graph, inputIds(origin)[0]);
-        if (incoming && segments.has(linkKey(incoming)) && linkKey(incoming) !== k) entry.previous = linkKey(incoming);
+    // Maintain phase through the selected input/output pair, even when the
+    // outgoing link itself starts with native Reroute segments.
+    for (const [out, { incoming }] of bridges) {
+        const first = firstSegments.get(out), entry = segments.get(first);
+        if (entry && incoming !== first && segments.has(incoming) && !entry.previous) entry.previous = incoming;
     }
     return { links, segments, nodes, slots };
 }
 
 const tooltips = {
     Enabled: "Animate existing Workflow connections only during execution. Disable to restore the original canvas.",
-    Mode: "Direct Connections: inputs and outputs through reroutes. Input Only: upstream connections. Execution Path: all upstream dependencies, including cached nodes.",
+    Mode: "Direct Connections: inputs and outputs through Reroutes and bypassed nodes. Input Only: upstream connections. Execution Path: all upstream dependencies, including cached nodes.",
     Style: "Pulse: classic dashes. Wave: long waves. Dots: small points. Neon: luminous pulses. Comet: bright head with a tail. Double Pulse: paired beats. Stream: lit cable with moving pulses.",
     Speed: "Controls how quickly pulses travel along the actual output-to-input direction.",
     FPS: "Maximum requested animation redraw rate. Lower values reduce canvas overhead; 60 FPS may cost more CPU time.",

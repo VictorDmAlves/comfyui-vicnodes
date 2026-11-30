@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~180MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~185MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -43,14 +43,14 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Node Follow Path](./modules/node_follow_path) (v1.0).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
 - [Image and Text Tools](./modules/image_text_tools) (v1.0).
-- [Execution Flow](./modules/execution_flow) (v1.0).
+- [Execution Flow](./modules/execution_flow) (v1.1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.1.7
-- Add Execution Flow feature.
+### 1.1.8
+- Update Execution Flow module.
 
 ## Installation
 
@@ -73,7 +73,7 @@ git clone https://github.com/VictorDmAlves/comfyui-vicnodes.git
 2. Extract it into `ComfyUI/custom_nodes/`.
 3. Make sure the final structure is not nested twice.
 
-### Node location
+## Getting Started
 
 Make sure to restart your ComfyUI first.
 

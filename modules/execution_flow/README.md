@@ -12,13 +12,17 @@ Execution Flow is a lightweight, frontend-only extension for VicNodes that anima
 
 ## Latest release
 
-### 1.0
-- Initial commit.
+### 1.1.0
+- Added Bypass-aware connection tracing across all three flow modes.
+- Highlight matching input/output paths through bypassed nodes and mixed Reroute chains.
+- Preserve animation phase across forwarded connections and completion transitions.
+- Exclude muted nodes and unresolved bypass paths from the overlay.
 
 ## Features
 
 - Directional animations that follow the actual output-to-input connection path.
 - Support for native Reroutes, shared branches, and legacy Reroute nodes, including `Reroute (rgthree)`.
+- Bypass-aware routing through compatible input/output pairs, including chains of bypassed nodes and Reroutes.
 - Three flow modes and seven customizable animation styles.
 - Optional highlighting of connected slots and nodes.
 - Original link colors or a configurable accent color.
@@ -41,6 +45,16 @@ No additional nodes are required. Settings take effect immediately, even during 
 | **Execution Path** | Highlights all upstream dependency links visible in the graph, beyond the immediate source nodes. |
 
 Animations follow the direction of the connections rather than a fixed left-to-right screen direction. Execution Path visualizes graph dependencies, including cached ones; it does not indicate that every upstream node is executing.
+
+### Bypass and Mute
+
+Bypassed nodes act as visual pass-throughs. Execution Flow traces the matching input and output, following the original source to the next connected node without treating the bypassed node as executing. It follows the frontend's slot-selection rules (same compatible slot index, exact type, then compatible type; wildcard targets use the corresponding slot or first slot). Only the forwarded connection is highlighted, not every input on the bypassed node.
+
+- Multiple bypassed nodes and native or legacy Reroutes can be chained together.
+- Muted nodes do not forward data; paths blocked by Mute or by an unconnected or incompatible bypass input are not highlighted.
+- The existing animation style, colors and slot highlighting are applied to the traced cables. Phase continuity across separate links is approximate.
+
+The overlay reflects the visible graph topology and standard Bypass behavior, not live tensor transfer. Custom routing logic and subgraphs are not validated.
 
 ## Animation styles
 
