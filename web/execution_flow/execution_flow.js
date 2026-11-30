@@ -2,7 +2,7 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 
 const PREFIX = "VicNodes.ExecutionFlow.";
-const defaults = { Enabled: true, Mode: "Direct Connections", Style: "Neon", Speed: "Normal", FPS: "30", Intensity: 50, Width: 140, Glow: 50, Colors: true, Accent: "Purple", Slots: true, Nodes: false };
+const defaults = { Enabled: true, Mode: "Direct Connections", Style: "Neon", Speed: "Normal", FPS: "30", Intensity: 50, Width: 140, Glow: 50, Colors: true, Accent: "Purple", Slots: true, Nodes: false, SmartThrough: true, SmartLabels: true };
 const options = { ...defaults };
 const id = v => v == null ? null : String(v);
 const get = (table, key) => table?.get?.(key) ?? table?.get?.(Number(key)) ?? table?.get?.(String(key)) ?? table?.[key];
@@ -13,7 +13,17 @@ const isRelay = n => !!n && /^(?:reroute(?:\s*\([^)]*\))?|rgthree[ /]reroute)$/i
 // LiteGraph execution modes: NEVER (mute) = 2, BYPASS = 4.
 const isMuted = n => Number(n?.mode) === 2;
 const isBypass = n => Number(n?.mode) === 4;
-const transparent = n => !isMuted(n) && (isRelay(n) || isBypass(n));
+// Smart Reroute per-channel compatibility (v0.3.0)
+const isSmartReroute = n => !!n && (n.isVicSmartReroute === true || n.type === "VicSmartReroute" || n.comfyClass === "VicSmartReroute");
+function smartInputSlot(n, outputSlot) {
+    if (!Number.isInteger(outputSlot) || outputSlot < 0 || outputSlot >= (n.outputs?.length ?? 0)) return -1;
+    const slot = typeof n.getVicRerouteInputSlot === "function" ? n.getVicRerouteInputSlot(outputSlot) : outputSlot;
+    return Number.isInteger(slot) && slot >= 0 && slot < (n.inputs?.length ?? 0) ? slot : -1;
+}
+function smartOutputIds(n, inputSlot) {
+    return (n.outputs ?? []).flatMap((s, i) => smartInputSlot(n, i) === inputSlot ? (s?.links ?? []) : []).filter(x => x != null);
+}
+const transparent = n => !isMuted(n) && (isSmartReroute(n) || isRelay(n) || isBypass(n));
 const inputType = (graph, link) => nodeAt(graph, link.target_id)?.inputs?.[link.target_slot]?.type ?? link.type;
 function compatible(a, b) {
     const native = globalThis.LiteGraph?.isValidConnection;
@@ -84,8 +94,11 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
             const n = nodeAt(graph, l.origin_id);
             if (!n || isMuted(n)) return { path: [], source: null };
             if (!transparent(n)) return { path, source: n };
-            const slot = isBypass(n) ? bypassSlot(n, l.origin_slot, wanted) : 0;
-            if (isBypass(n)) { bypass = true; wanted = n.inputs?.[slot]?.type; }
+            const smart = isSmartReroute(n);
+            const slot = smart ? smartInputSlot(n, l.origin_slot) : isBypass(n) ? bypassSlot(n, l.origin_slot, wanted) : 0;
+            // A disconnected/cyclic Smart Reroute channel must not animate an unresolved path.
+            if (smart) { bypass = true; }
+            else if (isBypass(n)) { bypass = true; wanted = n.inputs?.[slot]?.type; }
             const incoming = slot < 0 ? null : n.inputs?.[slot]?.link;
             l = incoming == null ? null : linkAt(graph, incoming);
         }
@@ -124,8 +137,9 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
             const target = nodeAt(graph, l.target_id);
             if (!target || isMuted(target)) continue;
             if (transparent(target)) {
-                const more = outputIds(target);
-                if (more.length || isBypass(target)) { stack.push(...more); continue; }
+                const smart = isSmartReroute(target);
+                const more = smart ? smartOutputIds(target, l.target_slot) : outputIds(target);
+                if (more.length || smart || isBypass(target)) { stack.push(...more); continue; }
             }
             // Resolve each terminal branch backwards, so a multi-input bypass
             // never forwards a different input merely because it is connected.
@@ -144,11 +158,26 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
     }
     // Maintain phase through the selected input/output pair, even when the
     // outgoing link itself starts with native Reroute segments.
-    for (const [out, { incoming }] of bridges) {
+    // Smart Reroute through-node rendering (v0.4.0)
+    const smartChannels = new Map();
+    for (const [out, { incoming, kind }] of bridges) {
         const first = firstSegments.get(out), entry = segments.get(first);
-        if (entry && incoming !== first && segments.has(incoming) && !entry.previous) entry.previous = incoming;
+        if (!entry || incoming === first || !segments.has(incoming) || entry.previous) continue;
+        const link = links.get(out)?.link, input = links.get(incoming)?.link;
+        const n = nodeAt(graph, link?.origin_id);
+        const slot = isSmartReroute(n) ? smartInputSlot(n, link.origin_slot) : -1;
+        if (slot >= 0 && id(input?.target_id) === id(n.id) && input.target_slot === slot) {
+            const key = `smart:${id(n.id)}:${link.origin_slot}`;
+            const old = segments.get(key);
+            if (!old || (old.kind !== "active" && kind === "active")) {
+                segments.set(key, {kind, link, previous: incoming, node: n, inputSlot: slot, outputSlot: link.origin_slot});
+            }
+            if (!smartChannels.has(id(n.id))) smartChannels.set(id(n.id), new Set());
+            smartChannels.get(id(n.id)).add(key);
+            entry.previous = key;
+        } else entry.previous = incoming;
     }
-    return { links, segments, nodes, slots };
+    return { links, segments, nodes, slots, smartChannels };
 }
 
 const tooltips = {
@@ -163,7 +192,9 @@ const tooltips = {
     Colors: "Use the native data-type colors. Turn off to use the selected accent color.",
     Accent: "Color of active connections when Preserve Original Link Colors is disabled. Completion transitions remain green.",
     Slots: "Highlight input and output connector rings on the traced connections.",
-    Nodes: "Outline the active node and connected nodes along the selected flow path."
+    Nodes: "Outline the active node and connected nodes along the selected flow path.",
+    SmartThrough: "Continue the animation between the sockets of each active Smart Reroute channel (classic canvas).",
+    SmartLabels: "Softly highlight the visible label of each active Smart Reroute channel."
 };
 const setting = (key, name, type, extra = {}) => ({
     id: PREFIX + key, name, category: ["VicNodes", "Execution Flow", name], type,
@@ -182,7 +213,9 @@ const settings = [setting("Enabled", "Enable Execution Flow", "boolean"),
     setting("Colors", "Preserve Original Link Colors", "boolean"),
     combo("Accent", "Accent Color", ["Green", "Cyan", "Blue", "Purple", "Pink", "Orange", "White"]),
     setting("Slots", "Highlight Connected Slots", "boolean"),
-    setting("Nodes", "Highlight Connected Nodes", "boolean")];
+    setting("Nodes", "Highlight Connected Nodes", "boolean"),
+    setting("SmartThrough", "Animate Through Smart Reroute", "boolean"),
+    setting("SmartLabels", "Highlight Smart Reroute Labels", "boolean")];
 
 let installed = false, activeId = null, promptId = null, owner = null, previousId = null, previousUntil = 0;
 let raf = 0, lastFrame = 0, animationTime = 0, graphEpoch = 0, cache = null, warned = false;
@@ -352,7 +385,35 @@ export function styleLayers(style, base, scale, width = 100, glow = 0) {
     layers.push({ dash, width: inner, alpha: .75, color: "white", shift: 0 });
     return { period, layers };
 }
-function drawSegments(canvas, ctx, plan, captured) {
+// Capture virtual geometry separately from physical links. These are visual segments only.
+function captureSmartChannels(canvas, plan, captured) {
+    for (const keys of plan.smartChannels.values()) for (const key of keys) {
+        const entry = plan.segments.get(key), n = entry?.node;
+        if (!n || isMuted(n) || n.flags?.collapsed || !point(n.pos) || !point(n.size)) continue;
+        const a = n.getConnectionPos?.(true, entry.inputSlot);
+        const b = n.getConnectionPos?.(false, entry.outputSlot);
+        if (!point(a) || !point(b)) continue;
+        const path = new Path2D(); path.moveTo(a[0], a[1]); path.lineTo(b[0], b[1]);
+        captured.set(key, {path, length: distance(a,b), link: entry.link, visible: inView(canvas,a,b), node:n, a:[...a], b:[...b]});
+    }
+}
+function highlightSmartLabel(canvas, ctx, entry, data, color, intensity, fade, time) {
+    if (!options.SmartLabels || canvas.low_quality || (canvas.ds?.scale ?? 1) < .5) return;
+    const n = data.node, label = n.getVicRerouteDisplayLabel?.(entry.outputSlot);
+    if (!label?.trim()) return;
+    const x = data.a[0] + 10, y = data.a[1], right = data.b[0] - 6;
+    ctx.font = canvas.inner_text_font || "14px sans-serif";
+    const w = Math.min(ctx.measureText(label).width, right-x);
+    if (!(w > 0)) return;
+    const pulse = .65 + .35 * Math.sin(time * Math.PI * 2 / 1.4);
+    // Native text is drawn later, above this translucent highlight and underline.
+    ctx.fillStyle = color; ctx.globalAlpha = intensity * fade * (.10 + .16*pulse);
+    ctx.fillRect(x-2, y-8, w+4, 17);
+    ctx.strokeStyle = color; ctx.globalAlpha = intensity * fade * (.4 + .5*pulse);
+    ctx.lineWidth = 1.4; ctx.setLineDash([]); ctx.beginPath();
+    ctx.moveTo(x, y+8); ctx.lineTo(x+w, y+8); ctx.stroke();
+}
+function drawSegments(canvas, ctx, plan, captured, onlyNode = null) {
     const offsets = new Map(), seen = new Set();
     function offset(k) {
         if (offsets.has(k)) return offsets.get(k);
@@ -370,8 +431,9 @@ function drawSegments(canvas, ctx, plan, captured) {
     ctx.save();
     try {
         ctx.lineCap = "round"; ctx.lineJoin = "round";
-        for (const [k, data] of captured) {
-            if (!data.visible) continue;
+        const entries = onlyNode ? [...(plan.smartChannels.get(id(onlyNode.id)) ?? [])].map(k => [k,captured.get(k)]) : captured;
+        for (const [k, data] of entries) {
+            if (!data?.visible || (onlyNode ? data.node !== onlyNode : !!data.node)) continue;
             const entry = plan.segments.get(k);
             if (!entry) continue;
             const complete = entry.kind === "complete";
@@ -379,14 +441,29 @@ function drawSegments(canvas, ctx, plan, captured) {
             if (!fade) continue;
             const color = complete ? "#7de9ac" : linkColor(canvas, data.link);
             const phase = (offset(k) - time*speed) % period;
-            for (const layer of layers) {
-                ctx.strokeStyle = layer.color === "white" ? "#ffffff" : color;
-                ctx.lineWidth = layer.width;
-                ctx.globalAlpha = intensity * fade * layer.alpha;
-                ctx.setLineDash(layer.dash);
-                ctx.lineDashOffset = layer.dash.length ? phase + layer.shift : 0;
-                ctx.stroke(data.path);
-            }
+            ctx.save();
+            try {
+                if (onlyNode) {
+                    // Smart Reroute orientation support (v0.6.0)
+                    const n = onlyNode, row = globalThis.LiteGraph?.NODE_SLOT_HEIGHT || 20;
+                    const vertical = n.vicIsVertical?.() === true;
+                    const left = vertical ? Math.max(n.pos[0], Math.min(data.a[0],data.b[0])-row/2) : n.pos[0];
+                    const right = vertical ? Math.min(n.pos[0]+n.size[0], Math.max(data.a[0],data.b[0])+row/2) : n.pos[0]+n.size[0];
+                    const top = vertical ? n.pos[1] : Math.max(n.pos[1], Math.min(data.a[1],data.b[1])-row/2);
+                    const bottom = vertical ? n.pos[1]+n.size[1] : Math.min(n.pos[1]+n.size[1], Math.max(data.a[1],data.b[1])+row/2);
+                    if (!(bottom > top && right > left)) continue;
+                    ctx.beginPath(); ctx.rect(left,top,right-left,bottom-top); ctx.clip();
+                }
+                if (!onlyNode || options.SmartThrough) for (const layer of layers) {
+                    ctx.strokeStyle = layer.color === "white" ? "#ffffff" : color;
+                    ctx.lineWidth = onlyNode ? Math.min(layer.width, 8) : layer.width;
+                    ctx.globalAlpha = intensity * fade * layer.alpha * (onlyNode ? .72 : 1);
+                    ctx.setLineDash(layer.dash);
+                    ctx.lineDashOffset = layer.dash.length ? phase + layer.shift : 0;
+                    ctx.stroke(data.path);
+                }
+                if (onlyNode) highlightSmartLabel(canvas,ctx,entry,data,color,intensity,fade,time);
+            } finally { ctx.restore(); }
         }
     } finally { ctx.restore(); }
 }
@@ -418,7 +495,21 @@ function installCanvas(canvas) {
     if (typeof canvas.drawConnections !== "function" || typeof canvas.renderLink !== "function") { warn("Unsupported canvas renderer"); return; }
     canvases.add(canvas);
     const draw = canvas.drawConnections, render = canvas.renderLink;
-    let capture = null, plan = null;
+    let capture = null, plan = null, smartFrame = null;
+    // Smart Reroute calls this from its node-local foreground hook, before native slots.
+    canvas.vicDrawSmartRerouteFlow = function (node, ctx) {
+        try {
+            if (!options.SmartThrough && !options.SmartLabels) return;
+            if (!smartFrame || getPlan(this) !== smartFrame.plan || !point(node.pos) || isMuted(node) || node.flags?.collapsed) return;
+            if (!smartFrame.plan.smartChannels.has(id(node.id))) return;
+            // Geometry was captured in graph coordinates; node hook uses local coordinates.
+            ctx.save();
+            try {
+                ctx.translate(-node.pos[0], -node.pos[1]);
+                drawSegments(this,ctx,smartFrame.plan,smartFrame.captured,node);
+            } finally { ctx.restore(); }
+        } catch (e) { warn(e); }
+    };
     canvas.renderLink = function (...args) {
         const result = render.apply(this,args);
         if (!capture || !plan) return result;
@@ -437,8 +528,15 @@ function installCanvas(canvas) {
         try { plan = getPlan(this); capture = plan ? new Map() : null; } catch (e) { warn(e); plan = null; capture = null; }
         let result;
         try { result = draw.call(this,ctx,...args); }
-        catch (e) { capture = null; plan = null; throw e; }
-        try { if (capture?.size && plan) drawSegments(this,ctx,plan,capture); } catch (e) { warn(e); }
+        catch (e) { capture = null; plan = null; smartFrame = null; throw e; }
+        try {
+            smartFrame = null;
+            if (capture && plan) {
+                captureSmartChannels(this,plan,capture);
+                if (capture.size) drawSegments(this,ctx,plan,capture);
+                smartFrame = {plan, captured:capture};
+            }
+        } catch (e) { warn(e); }
         finally { capture = null; plan = null; }
         return result;
     };

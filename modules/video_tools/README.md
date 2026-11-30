@@ -4,7 +4,7 @@
 
 **Plan video duration, load clips, export video, and stitch continuations — all inside ComfyUI.**
 
-![Video Tools Workflow](./images/main.png)
+<img src="./images/example.gif" alt="ComfyUI Workflow showing Video Duration, Wan 2.2 generation, Video Combine, and Video Stitch" width="1100" />
 
 </div>
 
@@ -130,14 +130,6 @@ Use **`stitch_mode = Auto`** with Remove Duplicate or Crossfade. `Copy` cannot p
 Use **+ Add Video** / **- Remove** to manage sockets `video_3` through `video_16`; connected sockets cannot be removed accidentally. Manually uploaded files follow the connected clips, and all inputs are stitched in their specified order. `manual_files` accepts one file per line from ComfyUI's input/output/temp folders, for example `input:clip.mp4` or `output:Videos/VicVideo_00001.mp4`.
 
 Clips remain untouched after stitching. The `method` output reports whether the result used **Copy** or **Re-encode**.
-
-## Example: A 6 second video with extension to 12 second
-
-<div align="center">
-
-<img src="./images/example.gif" alt="ComfyUI Workflow showing Video Duration, Wan 2.2 generation, Video Combine, and Video Stitch" width="1100" />
-
-</div>
 
 ## Saved Files & Previews
 

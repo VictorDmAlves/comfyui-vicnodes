@@ -8,21 +8,23 @@
 
 </div>
 
-Execution Flow is a lightweight, frontend-only extension for VicNodes that animates existing links during Queue execution. Follow the active node, trace its connections through Reroutes, and customize the visual effects without adding nodes or modifying your Workflow.
+Execution Flow is a lightweight, frontend-only extension for VicNodes that animates existing links during Queue execution. Follow the active node, trace its connections through native Reroutes, Smart Reroute, and bypassed nodes, and customize the visual effects without adding nodes or modifying your Workflow.
 
 ## Latest release
 
-### 1.1.0
-- Added Bypass-aware connection tracing across all three flow modes.
-- Highlight matching input/output paths through bypassed nodes and mixed Reroute chains.
-- Preserve animation phase across forwarded connections and completion transitions.
-- Exclude muted nodes and unresolved bypass paths from the overlay.
+### 1.2.0
+- Integrated Smart Reroute v1.0 support directly into Execution Flow.
+- Added independent per-channel tracing, including same-type channels, chained Smart Reroutes, multiple destinations, and mixed Reroute and Bypass paths.
+- Added through-node animation with phase continuity and animated custom channel label highlights.
+- Added horizontal and vertical orientation support with socket-based geometry and per-channel clipping.
+- Added two independent settings with English tooltips and Reset to Defaults support: **Animate Through Smart Reroute** and **Highlight Smart Reroute Labels** (both ON by default).
 
 ## Features
 
 - Directional animations that follow the actual output-to-input connection path.
 - Support for native Reroutes, shared branches, and legacy Reroute nodes, including `Reroute (rgthree)`.
 - Bypass-aware routing through compatible input/output pairs, including chains of bypassed nodes and Reroutes.
+- Smart Reroute integration with independent channel tracing, through-node animation, and optional label highlighting in horizontal and vertical layouts.
 - Three flow modes and seven customizable animation styles.
 - Optional highlighting of connected slots and nodes.
 - Original link colors or a configurable accent color.
@@ -80,8 +82,10 @@ The default preset is Neon with 50% intensity, 140% width, 50% glow and 30 FPS. 
 | Accent Color | Purple | Green, Cyan, Blue, Purple, Pink, Orange, or White. |
 | Highlight Connected Slots | On | Highlights linked input and output slots with rings. |
 | Highlight Connected Nodes | Off | Adds subtle outlines to the active and connected nodes. |
+| Animate Through Smart Reroute | On | Continues the animation between the sockets of each active Smart Reroute channel. |
+| Highlight Smart Reroute Labels | On | Softly highlights visible labels of active Smart Reroute channels, including custom names. |
 
-Pulse Width and Glow Intensity affect animated links, not the underlying canvas or slot outlines.
+Pulse Width and Glow Intensity affect animated links, not the underlying canvas or slot outlines. The two Smart Reroute settings control internal animation and visible label highlighting independently; disabling either does not disable external connection tracing. Every setting includes an English tooltip in the native ComfyUI Settings menu.
 
 To restore the default settings, use **Execution Flow: Reset to Defaults** where extension commands are available, or reset the values manually.
 
@@ -97,6 +101,7 @@ Execution Flow uses native Canvas 2D connection paths where available, with a be
 
 - Canvas redraws are requested only during active execution. The animation pauses when the browser document is hidden.
 - Glow is rendered with translucent strokes rather than blur filters, particles, or a separate animation loop. The original styles use two strokes per segment with glow disabled; additional effects use at most four.
+- Smart Reroute internal segments use the existing animation styles and timing, with per-channel clipping and no separate animation loop.
 - Queue items are associated with their submitting Workflow through the existing queue response. Unknown jobs are ignored to avoid highlighting the wrong tab. Graph reloads may suspend highlighting if Workflow identity cannot be established reliably.
 - The overlay clears on completion, interruption, execution errors, disabling, or browser disconnect/reconnect notifications.
 
@@ -105,13 +110,16 @@ Execution Flow uses native Canvas 2D connection paths where available, with a be
 
 ## Sources
 
+- [VicNodes — Smart Reroute](https://github.com/VictorDmAlves/comfyui-vicnodes) — Smart Reroute v1.0 public integration contract and the validated v0.3.0, v0.4.0, and v0.6.0 Execution Flow integration patches.
 - [ComfyUI frontend settings documentation](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/SETTINGS.md) — native settings and tooltip definitions.
 - [ComfyUI frontend extension development](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/extensions/development.md) — extension registration and frontend architecture.
-- [ComfyUI frontend LGraphCanvas](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LGraphCanvas.ts) — connection drawing and native reroute segmentation.
-- [ComfyUI frontend LLink](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LLink.ts) — link endpoints, parent reroutes and paths.
+- [ComfyUI frontend LGraphCanvas](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LGraphCanvas.ts) — connection drawing and native Reroute segmentation.
+- [ComfyUI frontend LLink](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LLink.ts) — link endpoints, parent Reroutes, and paths.
 - [ComfyUI frontend execution store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/stores/executionStore.ts) — execution events and Workflow ownership.
 - [ComfyUI frontend app](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/app.ts) — canvas invalidation and execution updates.
-- [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) — legacy Reroute node compatibility target.
+- [ComfyUI frontend ExecutableNodeDTO](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/subgraph/ExecutableNodeDTO.ts) — Bypass slot selection and Mute behavior.
+- [ComfyUI frontend execution utility](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/utils/executionUtil.ts) — graph-to-prompt compilation.
+- [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) — legacy Reroute compatibility. Thanks to the project and its contributors.
 
 ## License
 

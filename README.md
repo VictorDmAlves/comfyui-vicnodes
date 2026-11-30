@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~185MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~160MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -24,7 +24,7 @@ This package is used in all my [Workflows](https://github.com/VictorDmAlves/comf
 This are the nodes created and compiled into this collection so far; to understand what each node does, consult the links below:
 - [Hybrid Sampler](./modules/hybrid_sampler) (v1.0).
 - [Keyword Wildcard Processor](./modules/keyword_wildcard_processor) (v1.0).
-- [Load Multi Image](./modules/load_multi_image) (v1.0.8).
+- [Load Multi Image](./modules/load_multi_image) (v1.2.0).
 - [MOSS Smart Sampler](./modules/moss_smart_sampler) (v1.2.0).
 - [Ollama Bridge](./modules/ollama_bridge) (v1.0.5).
 - [Persistent Save Image](./modules/persistent_save_image) (v1.1.2).
@@ -43,14 +43,16 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Node Follow Path](./modules/node_follow_path) (v1.0).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
 - [Image and Text Tools](./modules/image_text_tools) (v1.0).
-- [Execution Flow](./modules/execution_flow) (v1.1.0).
+- [Execution Flow](./modules/execution_flow) (v1.2.0).
+- [Smart Reroute](./modules/smart_reroute) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.1.8
+### 1.1.9
 - Update Execution Flow module.
+- Added Smart Reroute node and a complementary node for Load Multi Image.
 
 ## Installation
 

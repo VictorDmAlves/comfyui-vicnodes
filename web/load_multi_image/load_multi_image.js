@@ -383,7 +383,7 @@ const PAIR_GAP = 6;
 const PAIR_HEIGHT = 20;
 
 function pairRects(width, y, height = PAIR_HEIGHT) {
-    const innerWidth = Math.max(40, width - PAIR_MARGIN * 2 - PAIR_GAP);
+    const innerWidth = Math.max(0, width - PAIR_MARGIN * 2 - PAIR_GAP);
     const half = innerWidth / 2;
     return [
         [PAIR_MARGIN, y, half, height],
@@ -395,9 +395,15 @@ function addPairedButtons(node, name, left, right) {
     const widget = {
         type: "custom", name, value: "", y: 0,
         serialize: false, options: { serialize: false },
-        computeSize: (width) => [Math.max(180, width || node.size?.[0] || 290), PAIR_HEIGHT],
+        // Report the minimum required width, not a stale widget layout width.
+        // The actual controls always expand/shrink to the current node size.
+        computeSize: () => [180, PAIR_HEIGHT],
         draw(ctx, currentNode, width, y, H) {
-            const rectangles = pairRects(width, y, Number.isFinite(H) ? H : PAIR_HEIGHT);
+            // The renderer can pass a cached/preferred widget width that is
+            // larger than the manually resized node. Match mouse hit-testing
+            // and the node boundary using its current actual width instead.
+            const actualWidth = currentNode.size?.[0] || width || 350;
+            const rectangles = pairRects(actualWidth, y, Number.isFinite(H) ? H : PAIR_HEIGHT);
             const controls = [left, right];
             const state = uiState(currentNode);
             if (!state) return;
@@ -477,16 +483,11 @@ function alignPreviewToControls(node) {
     const top = Math.max(80, bottom + 8);
     if (Math.abs(top - state.previewTop) <= 1) return;
 
-    const wasAutoFitted = state.autoSize && Number.isFinite(state.autoHeight) &&
-        Math.abs(node.size[1] - state.autoHeight) <= 1;
-    const requiredHeight = top + PREVIEW_MIN_HEIGHT + PREVIEW_MARGIN;
+    // Keep the preview anchored below the controls, but do not force any
+    // node resize during normal interaction. This preserves the user's size
+    // choice while navigating images, uploading files or adding/removing slots.
     state.previewTop = top;
-    state.autoHeight = requiredHeight;
-    state.autoSize = wasAutoFitted;
-    const nextHeight = wasAutoFitted ? requiredHeight : Math.max(node.size[1], requiredHeight);
-    if (Math.abs(node.size[1] - nextHeight) > 1) {
-        node.setSize?.([node.size[0], nextHeight]);
-    }
+    state.autoHeight = top + PREVIEW_MIN_HEIGHT + PREVIEW_MARGIN;
     markChanged(node);
 }
 
@@ -508,30 +509,19 @@ function refreshUI(node, layoutMode = "update") {
     // Place the preview immediately below the last visible control.
     state.previewTop = previewPosition(node, minimum[1]);
     const neededHeight = state.previewTop + PREVIEW_MIN_HEIGHT + PREVIEW_MARGIN;
-    // v1.0.5: A newly created node is compact, but a manually resized node
-    // must keep its saved height just like the built-in Load Image node.
-    // LiteGraph's resize drag does not reliably invoke onResize on all
-    // frontend versions. Detect a user override by comparing the current
-    // actual height against the last height that *we* auto-fitted.
-    const priorAutoHeight = state.autoHeight;
-    const stillAutoSized = state.autoSize && Number.isFinite(priorAutoHeight) &&
-        Math.abs(node.size[1] - priorAutoHeight) <= 1;
 
-    if (layoutMode === "restore") {
-        // During onConfigure, do not overwrite `size` from the workflow.
-        // Remember whether it matches the compact size for future slot edits.
-        state.autoSize = Math.abs(node.size[1] - neededHeight) <= 1;
-    } else {
-        const fitAutomatically = layoutMode === "initial" || stillAutoSized;
-        state.autoSize = fitAutomatically;
-        const targetHeight = fitAutomatically
-            ? neededHeight
-            : Math.max(node.size[1], neededHeight);
+    // Keep automatic sizing only for a fresh node or a restored workflow that
+    // was previously saved at the compact auto-fit size. Normal UI actions must
+    // not keep resizing the node.
+    if (layoutMode === "initial") {
         const targetWidth = Math.max(node.size[0], 290);
-        if (Math.abs(node.size[1] - targetHeight) > 1 ||
+        if (Math.abs(node.size[1] - neededHeight) > 1 ||
             Math.abs(node.size[0] - targetWidth) > 1) {
-            node.setSize?.([targetWidth, targetHeight]);
+            node.setSize?.([targetWidth, neededHeight]);
         }
+        state.autoSize = true;
+    } else if (layoutMode === "restore") {
+        state.autoSize = Math.abs(node.size[1] - neededHeight) <= 1;
     }
     state.autoHeight = neededHeight;
     markChanged(node);
