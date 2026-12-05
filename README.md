@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~160MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~170MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -34,7 +34,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
 - [Unified Model Loader](./modules/unified_model_loader) (v1.0).
 - [Experiment Studio](./modules/experiment_studio) (v1.2.2).
-- [Style String Injector](./modules/style_string_injector) (v1.0).
+- [Style String Injector](./modules/style_string_injector) (v1.1.1).
 - [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
 - [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
 - [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
@@ -50,9 +50,8 @@ Nodes with versions below 1.0 are experimental or are still in a state of develo
 
 ## Latest release
 
-### 1.1.9
-- Update Execution Flow module.
-- Added Smart Reroute node and a complementary node for Load Multi Image.
+### 1.2.0
+- Update Style String Injector node.
 
 ## Installation
 
