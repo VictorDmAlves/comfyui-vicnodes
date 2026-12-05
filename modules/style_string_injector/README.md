@@ -11,15 +11,15 @@ Style String Injector is a VicNodes module that combines an editable positive pr
 
 Also, it has a optional `(phrase:weight)` attention control (passing a `MODEL` output), positive/negative encoders and zero-conditioning output.
 
-The Phrase feature supports **Krea2, MOSS and SDXL** models.
+The Phrase feature supports **Krea2, MOSS, Qwen Image 2.1 and SDXL** models.
 
 ## Latest release
 
-### 1.1.1
-- Added Phrase Attention feature to the node.
-- Fixed the Krea2 Phrase Attention tokenizer lookup on ComfyUI installations where `comfy` is a namespace package (`comfy.__file__` is `None`). The tokenizer is now located via the installed `comfy.text_encoders.qwen3vl` module.
-- Added explicit errors when the native tokenizer assets cannot be located or loaded. No changes to the style library, frontend, node inputs/outputs, or sampling logic.
-- Synthetic regression tests cover the namespace-package case.
+### 1.1.2
+- Qwen Image 2.1 / Turbo (text-only): weights are mapped to verified `qwen3vl_8b` token positions and applied as `log(weight)` to target-image attention scores for selected text keys, using a **positive-conditioning-only** hook. Native prefix KV caching is preserved; the diffusion MODEL is returned unchanged, including quantized variants when their native ComfyUI architecture matches.
+- No active weights: with `phrase_weighting = Enable` and no `(phrase:weight)` annotations, the encoder follows the original path and passes the MODEL through without any architecture check. Expressions weighted `1.0` are normalized to plain text without installing patches.
+- Zero Out safety: Qwen's phrase hook is removed from the zeroed conditioning (without removing unrelated hooks). Negative conditioning remains untouched and uses native encoding.
+- Qwen scope: text-only conditioning inside Style String Injector. Native Qwen Image 2.1 reference-image editing (with `TextEncodeQwenImage21` + images/VAE) is **not** provided by this node. No universal Qwen-family support is claimed.
 
 ## Features
 
@@ -42,7 +42,7 @@ The Phrase feature supports **Krea2, MOSS and SDXL** models.
 | `negative` | Editable negative prompt; style and phrase weighting never modify this text. |
 | `phrase_weighting` | **Disable** (default) / **Enable** (architecture-specific weighting). |
 | `preview` | Read-only combined text display managed by the frontend. |
-| `model` *(optional)* | Diffusion model for Krea2, MOSS or SDXL weighting. Use the same `MODEL` returned by this node for sampling. |
+| `model` *(optional)* | Diffusion model for Krea 2, MOSS or Qwen Image 2.1 weighting. Use the same `MODEL` returned by this node for sampling. |
 
 ## Outputs
 
@@ -51,7 +51,7 @@ The Phrase feature supports **Krea2, MOSS and SDXL** models.
 | `Conditioning Positive` | Encoded positive text including injected style, optionally weighted. |
 | `Conditioning Negative` | Native encoding of negative text, without style or phrase weighting. |
 | `Conditioning Zero Out` | Native `ConditioningZeroOut` of the positive conditioning; any positive-only MOSS attention bias is removed from the zeroed output. |
-| `MODEL` | Patched clone when required (Krea2); unchanged input model for native MOSS/CLIP weighting. Can be empty if no MODEL is connected. |
+| `MODEL` | Patched clone when required (Krea 2); unchanged input MODEL for MOSS, Qwen Image 2.1 and native CLIP weighting. Can be empty if no MODEL is connected. |
 
 ## Phrase Attention
 Example positive prompt:
@@ -80,9 +80,10 @@ Weights are **relative attention multipliers**, not guarantees of proportional v
 ### Model support
 | Architecture | Mechanism | Requirements |
 | --- | --- | --- |
-| **Krea2 Turbo / RAW** | `log(weight)` on image-query → selected text-key attention odds in shared DiT blocks, preserving unweighted text-query attention. | Connected Krea2 `MODEL`, matching Qwen3-VL CLIP (12 × 2560), model output wired to sampler. |
+| **Krea2 Turbo / RAW** | `log(weight)` on image-query → selected text-key attention odds in shared DiT blocks, preserving unweighted text-query attention. | Connected Krea 2 `MODEL`, matching Qwen3-VL CLIP (12 × 2560), model output wired to sampler. |
 | **MOSS-Image** | Per-text-token `log(weight)` via ComfyUI's native `context_attention_bias` conditioning. The `MODEL` itself is not patched. | Native MOSS `MODEL` and Qwen3.5 CLIP, ComfyUI core with `context_attention_bias` support (merged 2026-10-23). |
 | **SDXL / Illustrious** | ComfyUI CLIP-L + CLIP-G native prompt-weight encoding. | Compatible SDXL CLIP; `MODEL` optional. If provided, it must be recognized as SDXL. |
+| **Qwen Image 2.1 / Turbo (text-only)** | Verified `qwen3vl_8b` token offsets + conditioning-scoped attention-score bias (`log(weight)`) on target-image queries, preserving native KV-prefix caching. | Native Qwen Image 2.1 diffusion `MODEL` and matching `qwen_image` CLIP, no reference-image inputs. |
 
 The displayed `Preview` intentionally shows the combined **editable source text**, including any `(phrase:weight)` markup. Internally, Krea2 and MOSS encode annotation-free text.
 
@@ -115,6 +116,9 @@ Click **Select Style** to browse styles. Hover over an entry to preview its imag
 - [ComfyUI-MOSS-PromptWeight — levzzz5154](https://github.com/levzzz5154/ComfyUI-MOSS-PromptWeight) — reference research on Qwen3.5 token weighting and MOSS attention (GPL-3.0 project; no code copied into VicNodes).
 - [ComfyUI KJNodes — kijai](https://github.com/kijai/ComfyUI-KJNodes) — architecture-specific Krea 2 and MOSS weighting reference (GPL-3.0; no code copied).
 - [ComfyUI core](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — native `CLIPTextEncode`, `ConditioningZeroOut` and model patching interfaces.
+- [Qwen Image 2.1 native model and attention — ComfyUI](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/ldm/qwen_image21/model.py) — block-causal attention, prefix caching and `optimized_attention_override` interface.
+- [Qwen Image 2.1 native text encoder — ComfyUI](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/text_encoders/qwen_image21.py) — Qwen3-VL tokenization and system/user-template trimming.
+- [ComfyUI Qwen Image 2.1 Enhancer — capitan01R](https://github.com/AugmentedRealityCat/ComfyUI-qwen_img_2_1_enhancer) — MIT-licensed reference for Qwen 2.1 phrase alignment and conditioning-scoped attention bias. See [Third-Party Notices](./THIRD_PARTY_NOTICES.md).
 - [ComfyUI MOSS attention bias PR #17320](https://github.com/Comfy-Org/ComfyUI/pull/17320) — native `context_attention_bias`, merged October 23, 2026.
 - [ComfyUI frontend extension documentation](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/extensions/core.md) — extension and UI integration.
 - [ComfyUI widget serialization guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/WIDGET_SERIALIZATION.md) — workflow serialization behavior.

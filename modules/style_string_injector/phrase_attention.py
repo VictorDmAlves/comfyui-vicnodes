@@ -406,6 +406,20 @@ def encode_weighted(model, clip, full_positive: str):
     """Return (MODEL, positive CONDITIONING, architecture name), fail closed."""
     from nodes import CLIPTextEncode
     clean, spans = parse_phrases(full_positive)
+    # v1.2.0: Enable is transparent when the combined positive text has
+    # no weighted phrases. Do NOT inspect architecture or modify MODEL.
+    if not spans:
+        return model, CLIPTextEncode().encode(clip, full_positive)[0], "No phrase weights (native passthrough)"
+    # (phrase:1.0) is neutral: remove only the markup, without a patch or
+    # support check, even with unrelated MODEL types.
+    if not has_active_weight(spans):
+        return model, CLIPTextEncode().encode(clip, clean)[0], "Neutral phrase weights (native passthrough)"
+    from .qwen21_phrase_attention import is_qwen21_model, is_qwen21_clip, encode_qwen21
+    if model is not None and is_qwen21_model(model):
+        patched, cond = encode_qwen21(model, clip, clean, spans)
+        return patched, cond, "Qwen Image 2.1"
+    if model is None and is_qwen21_clip(clip):
+        raise ValueError("Qwen Image 2.1 Phrase Weighting needs the matching MODEL connected to Style String Injector.")
     if model is not None and _krea_model_block_count(model) is not None:
         patched, cond = _apply_krea(model, clip, clean, spans)
         return patched, cond, "Krea 2"
@@ -426,5 +440,6 @@ def encode_weighted(model, clip, full_positive: str):
     raise ValueError(
         "Style String Injector Phrase Weighting: unsupported MODEL/CLIP architecture. "
         "Currently supported: Krea 2 (12x2560), MOSS-Image (native attention bias), "
-        "and SDXL/Illustrious CLIP-L+G. Disable Phrase Weighting to use the v1.0 encoder."
+        "SDXL/Illustrious CLIP-L+G, and Qwen Image 2.1 (text-only). "
+        "Connect both MODEL and matching CLIP, or disable Phrase Weighting for native passthrough."
     )

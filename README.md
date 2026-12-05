@@ -34,7 +34,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
 - [Unified Model Loader](./modules/unified_model_loader) (v1.0).
 - [Experiment Studio](./modules/experiment_studio) (v1.2.2).
-- [Style String Injector](./modules/style_string_injector) (v1.1.1).
+- [Style String Injector](./modules/style_string_injector) (v1.1.2).
 - [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
 - [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
 - [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
@@ -50,8 +50,8 @@ Nodes with versions below 1.0 are experimental or are still in a state of develo
 
 ## Latest release
 
-### 1.2.0
-- Update Style String Injector node.
+### 1.2.1
+- Update Style String Injector node to support Qwen Image 2.1 and more.
 
 ## Installation
 

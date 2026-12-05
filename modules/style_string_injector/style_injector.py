@@ -20,13 +20,14 @@ class StyleStringInjector:
                 # Append after v1.0 serialized inputs to preserve old widgets_values.
                 "phrase_weighting": (["Disable", "Enable"], {"default": "Disable",
                                      "tooltip": "Enable model-specific Phrase Attention for (phrase:weight). "
-                                                "Requires MODEL for Krea 2/MOSS. Disable preserves v1.0 behavior."}),
+                                                "Requires MODEL for Krea 2/MOSS/Qwen 2.1 when weights are active. "
+                                                "No weights = native passthrough."}),
             },
             "optional": {
                 # Keep preview before MODEL: v1.0 frontend finds it by name.
                 "preview": ("STRING", {"multiline": True, "default": "",
                                        "tooltip": "Read-only combined positive prompt (frontend preview only)."}),
-                "model": ("MODEL", {"tooltip": "Optional diffusion MODEL. Required for Krea 2 and MOSS Phrase Attention."}),
+                "model": ("MODEL", {"tooltip": "Optional diffusion MODEL. Required for Krea 2, MOSS, Qwen Image 2.1 when weighting is active."}),
             }
         }
 
@@ -61,6 +62,11 @@ class StyleStringInjector:
             patched_model = model
         neg_conditioning = text_encoder.encode(clip, negative or "")[0]
         zero_conditioning = ConditioningZeroOut().zero_out(pos_conditioning)[0]
+        # The Qwen Image 2.1 phrase hook belongs exclusively to Positive.
+        # Native ZeroOut retains metadata, so remove only our hook from it.
+        if phrase_weighting == "Enable" and architecture == "Qwen Image 2.1":
+            from .qwen21_phrase_attention import strip_own_hook
+            zero_conditioning = strip_own_hook(zero_conditioning)
         # Native MOSS encodes key-bias as positive-only metadata. Strip that
         # metadata from zero-out so its result is actually a neutral branch.
         if isinstance(zero_conditioning, list):
