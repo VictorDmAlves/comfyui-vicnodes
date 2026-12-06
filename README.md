@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~170MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~160MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -45,13 +45,15 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Image and Text Tools](./modules/image_text_tools) (v1.0).
 - [Execution Flow](./modules/execution_flow) (v1.2.0).
 - [Smart Reroute](./modules/smart_reroute) (v1.0).
+- [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.2.1
-- Update Style String Injector node to support Qwen Image 2.1 and more.
+### 1.2.2
+- Added Z-Image Smart Sampler node.
+- Slightly compressed the images for all modules.
 
 ## Installation
 
