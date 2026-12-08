@@ -26,7 +26,7 @@ class StyleStringInjector:
             "optional": {
                 # Keep preview before MODEL: v1.0 frontend finds it by name.
                 "preview": ("STRING", {"multiline": True, "default": "",
-                                       "tooltip": "Read-only combined positive prompt (frontend preview only)."}),
+                                       "tooltip": "Read-only combined positive prompt. Connected STRING inputs show the last executed result."}),
                 "model": ("MODEL", {"tooltip": "Optional diffusion MODEL. Required for Krea 2, MOSS, Qwen Image 2.1 when weighting is active."}),
             }
         }
@@ -74,4 +74,16 @@ class StyleStringInjector:
                 [tensor, {k: v for k, v in metadata.items() if k != "context_attention_bias"}]
                 for tensor, metadata in zero_conditioning
             ]
-        return (pos_conditioning, neg_conditioning, zero_conditioning, patched_model)
+        # Frontend-only execution feedback. When `positive` is fed by an external
+        # STRING (e.g. Keyword Wildcard Processor), its widget no longer contains
+        # the resolved runtime value. ComfyUI's normal `ui` channel lets the
+        # preview display the exact combined positive text after execution.
+        # Keep all four original result slots and their types unchanged.
+        return {
+            "ui": {
+                "vic_si_preview": [full_positive],
+                "vic_si_style": [style],
+                "vic_si_inject_position": [inject_position],
+            },
+            "result": (pos_conditioning, neg_conditioning, zero_conditioning, patched_model),
+        }

@@ -15,11 +15,8 @@ The Phrase feature supports **Krea2, MOSS, Qwen Image 2.1 and SDXL** models.
 
 ## Latest release
 
-### 1.1.2
-- Qwen Image 2.1 / Turbo (text-only): weights are mapped to verified `qwen3vl_8b` token positions and applied as `log(weight)` to target-image attention scores for selected text keys, using a **positive-conditioning-only** hook. Native prefix KV caching is preserved; the diffusion MODEL is returned unchanged, including quantized variants when their native ComfyUI architecture matches.
-- No active weights: with `phrase_weighting = Enable` and no `(phrase:weight)` annotations, the encoder follows the original path and passes the MODEL through without any architecture check. Expressions weighted `1.0` are normalized to plain text without installing patches.
-- Zero Out safety: Qwen's phrase hook is removed from the zeroed conditioning (without removing unrelated hooks). Negative conditioning remains untouched and uses native encoding.
-- Qwen scope: text-only conditioning inside Style String Injector. Native Qwen Image 2.1 reference-image editing (with `TextEncodeQwenImage21` + images/VAE) is **not** provided by this node. No universal Qwen-family support is claimed.
+### 1.1.3
+- Create a way to connect a `String` input directly to the "Positive" field within the node, ensuring the text preview is displayed correctly; the Workflow must be run first to update the preview.
 
 ## Features
 

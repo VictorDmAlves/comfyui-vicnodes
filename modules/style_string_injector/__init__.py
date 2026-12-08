@@ -1,4 +1,4 @@
-"""VicNodes | Style String Injector v1.1.1.
+"""VicNodes | Style String Injector v1.2.1.
 
 VicNodes discovers this module via its root modules/ loader. Its node ID
 remains identical to the standalone prototype for workflow compatibility.
@@ -7,7 +7,7 @@ remains identical to the standalone prototype for workflow compatibility.
 from .style_injector import StyleStringInjector
 from .style_routes import register_routes
 
-VERSION = "1.1.1"
+VERSION = "1.2.1"
 
 NODE_CLASS_MAPPINGS = {
     "VicStyleStringInjector": StyleStringInjector,

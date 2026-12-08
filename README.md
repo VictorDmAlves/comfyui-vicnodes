@@ -5,7 +5,7 @@
 **A custom collection of practical and useful nodes for ComfyUI.**
 
 ![VicNodes Workflow](./images/main.png)
-Currently, this package is ~160MB in size and is loading with 0.1 to 0.2 seconds at my end.
+Currently, this package is ~175MB in size and is loading with 0.1 to 0.2 seconds at my end.
 
 </div>
 
@@ -34,7 +34,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
 - [Unified Model Loader](./modules/unified_model_loader) (v1.0).
 - [Experiment Studio](./modules/experiment_studio) (v1.2.2).
-- [Style String Injector](./modules/style_string_injector) (v1.1.2).
+- [Style String Injector](./modules/style_string_injector) (v1.1.3).
 - [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
 - [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
 - [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
@@ -46,14 +46,15 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Execution Flow](./modules/execution_flow) (v1.2.0).
 - [Smart Reroute](./modules/smart_reroute) (v1.0).
 - [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0).
+- [Unified Sampler Selector](./modules/unified_sampler_selector) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.2.2
-- Added Z-Image Smart Sampler node.
-- Slightly compressed the images for all modules.
+### 1.2.3
+- Update Style String Injector node.
+- Added the Unified Sampler Selector node.
 
 ## Installation
 
