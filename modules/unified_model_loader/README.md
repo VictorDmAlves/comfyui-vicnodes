@@ -8,57 +8,74 @@
 
 </div>
 
-The **Unified Model Loader** brings ComfyUI's native model-loading operations into a single node with three outputs: `MODEL`, `CLIP`, and `VAE`. It reuses ComfyUI's existing loaders rather than implementing a separate loading or LoRA-patching engine.
+The **Unified Model Loader** module provides two nodes that combine existing ComfyUI loading operations into a single interface. Both produce `MODEL`, `CLIP`, and `VAE`, use ComfyUI's native loaders, and support four sequential LoRA slots. No custom model-loading or LoRA-patching algorithm is introduced.
 
 ## Latest release
 
-### 1.0
-- Initial commit.
+### 1.1.0
+- Added **Unified Model Loader (Checkpoint)** with native checkpoint loading and optional Single/Dual CLIP or external VAE overrides.
+- Renamed the existing node to **Unified Model Loader (Diffusion)** in the menu and node display **only**. Its internal ID, inputs, output order, backend code, and frontend code are unchanged.
 
-## Features
+## Nodes
 
-| Component | Description |
+| Node | Base components | Optional replacements | LoRAs |
+| --- | --- | --- | --- |
+| **Unified Model Loader (Diffusion)** | Separate diffusion model, Single/Dual CLIP, and VAE | Select each component and the diffusion `weight_dtype` | Up to four |
+| **Unified Model Loader (Checkpoint)** | MODEL, CLIP, and VAE loaded together from the checkpoint | Separate Single/Dual CLIP and/or VAE, when needed | Up to four |
+
+Both nodes have the same three outputs: `MODEL`, `CLIP`, and `VAE`.
+
+### Unified Model Loader (Diffusion)
+
+Use this node when the diffusion model, text encoder(s), and VAE are stored separately.
+
+| Setting | Description |
 | --- | --- |
-| Diffusion model | Select a model and its native `weight_dtype` setting. |
-| CLIP | Switch between `Single` and `Dual` encoders, using the CLIP types supported by your installed ComfyUI. |
-| CLIP device | Use the native `clip_device` selection. |
-| VAE | Select a VAE through ComfyUI's native loader. |
-| LoRAs | Configure up to four LoRAs, applied sequentially from `01` to `04`. |
-| Strength | Set one strength per LoRA, applied equally to `MODEL` and `CLIP`. |
-| Outputs | `MODEL`, `CLIP`, and `VAE`. |
+| `model_name`, `weight_dtype` | Native Load Diffusion Model selection and weight precision. |
+| `clip_mode` | `Single` or `Dual` native CLIP loading. |
+| `clip_name_1`, `clip_name_2` | Select the text encoder(s) appropriate for the model. |
+| `clip_type_single`, `clip_type_dual`, `clip_device` | Native encoder type and device options. |
+| `vae_name` | Select an external VAE. |
+| `lora_01`–`lora_04`, `strength_01`–`strength_04` | Up to four sequential LoRAs. |
 
-The interface shows only the relevant CLIP settings for the selected mode. Manually resized node dimensions are preserved when switching CLIP modes and reloading a Workflow.
+For instance, with **MOSS Image**, use `Single` CLIP with `moss_image` (if available in your ComfyUI version) and matching files. With **FLUX.1**, use `Dual` with `flux` and matching `clip_l` and `t5xxl` encoders.
 
-## Usage
+### Unified Model Loader (Checkpoint)
 
-Select a diffusion model and `weight_dtype`, choose the appropriate CLIP mode and encoder files, then select a compatible VAE. Add LoRAs only when needed; slots set to `None` or a strength of `0` are skipped.
+Choose a checkpoint in `ckpt_name`. By default, `clip_mode = Checkpoint` and `vae_mode = Checkpoint`: the node uses the CLIP and VAE returned by the built-in checkpoint loader, with **no separate encoder or VAE files required**.
 
-| Model example | CLIP configuration |
+| Setting | Description |
 | --- | --- |
-| **MOSS Image** | Set `clip_mode` to `Single` and `clip_type_single` to `moss_image`, if available in your ComfyUI version. Select the matching MOSS diffusion model, text encoder, and VAE. |
-| **FLUX.1** | Set `clip_mode` to `Dual` and `clip_type_dual` to `flux`. Select the matching `clip_l` and `t5xxl` encoders in `clip_name_1` and `clip_name_2`. |
+| `ckpt_name` | Native checkpoint selector. |
+| `clip_mode` | `Checkpoint` (default), `Single`, or `Dual`. Select `Single`/`Dual` only when overriding the embedded CLIP. |
+| `clip_name_1`, `clip_name_2` | Select external text encoder file(s) for overrides. |
+| `clip_type_single`, `clip_type_dual`, `clip_device` | Native CLIP options for an external encoder. |
+| `vae_mode` | `Checkpoint` (default) or `External`. |
+| `vae_name` | Select an external VAE only when `vae_mode = External`. |
+| `lora_01`–`lora_04`, `strength_01`–`strength_04` | Up to four sequential LoRAs. |
 
-**Note:** This node loads a diffusion model, CLIP, and VAE as separate components; it is not a full-checkpoint loader. Model and encoder compatibility depends on your selected files and the native support available in ComfyUI.
+The optional CLIP and VAE selectors are hidden unless their override mode is enabled. External selections **replace** the corresponding component returned by the checkpoint; they do not merge it. Choose compatible encoders and VAEs for the checkpoint architecture. If a checkpoint omits a required component, select an appropriate external replacement.
+
+### Applying LoRAs
+
+Both nodes apply LoRAs from slot `01` to `04` using native `LoraLoader`. Each slot has one strength applied equally to `MODEL` and `CLIP`. Set its LoRA to `None` or its strength to `0` to skip it. LoRAs are applied **after** any optional CLIP replacement on the Checkpoint node; the VAE is unaffected.
 
 ## Implementation Notes
 
-The node calls the following ComfyUI core loaders:
-
-- `UNETLoader.load_unet` for diffusion models.
-- `CLIPLoader.load_clip` or `DualCLIPLoader.load_clip` for text encoders.
-- `VAELoader.load_vae` for the VAE.
-- `LoraLoader.load_lora` for each enabled LoRA slot, in order.
-
-It uses four native LoRA loader instances and relies on ComfyUI's standard handling of loaded model objects. No additional Python dependencies are required.
-
-Because these operations are combined into one node, changing a setting may cause the entire node to run again. Separate loaders can sometimes reuse more cached intermediate outputs.
+- **Diffusion:** `UNETLoader.load_unet`, `CLIPLoader.load_clip` or `DualCLIPLoader.load_clip`, `VAELoader.load_vae`, and up to four `LoraLoader.load_lora` calls.
+- **Checkpoint:** `CheckpointLoaderSimple.load_checkpoint`, with optional `CLIPLoader.load_clip`/`DualCLIPLoader.load_clip` and `VAELoader.load_vae`, followed by up to four `LoraLoader.load_lora` calls.
+- Options such as encoder types and available files come from the native loaders in the installed ComfyUI version.
+- The LoRA slots use native per-slot loader instances and normal ComfyUI model management; the module does not implement its own model cache.
+- Because each unified node combines multiple operations, changing one setting can re-execute its loading pipeline instead of reusing intermediate node outputs.
+- The interface never forces a `setSize()` call when switching CLIP or VAE modes. Manually chosen node dimensions remain under ComfyUI's Workflow serialization.
 
 ## Sources
 
-- [Load Diffusion Model (`UNETLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Diffusion model loading and weight dtype handling.
-- [Load CLIP / Load CLIP (Dual) (`CLIPLoader`, `DualCLIPLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Single and dual text encoder loading.
-- [Load VAE (`VAELoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — VAE loading.
-- [Load LoRA (`LoraLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — LoRA application to the model and CLIP.
+- [Load Diffusion Model (`UNETLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Diffusion model and `weight_dtype` handling.
+- [Load Checkpoint (`CheckpointLoaderSimple`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native checkpoint loading with MODEL, CLIP, and VAE outputs.
+- [Load CLIP / Load CLIP (Dual) (`CLIPLoader`, `DualCLIPLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native text encoder loading.
+- [Load VAE (`VAELoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native external VAE loading.
+- [Load LoRA (`LoraLoader`)](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — Native LoRA application to MODEL and CLIP.
 
 Thanks to the **ComfyUI developers** for the underlying loading infrastructure. Unified Model Loader consolidates these capabilities into a streamlined interface without replacing their implementations.
 

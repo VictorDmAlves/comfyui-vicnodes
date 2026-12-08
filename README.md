@@ -32,7 +32,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Flux Klein Text Encode](./modules/flux_klein_text_encode) (v1.0).
 - [Visual Compare](./modules/visual_compare) (v1.0).
 - [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
-- [Unified Model Loader](./modules/unified_model_loader) (v1.0).
+- [Unified Model Loader](./modules/unified_model_loader) (v1.1.0).
 - [Experiment Studio](./modules/experiment_studio) (v1.2.2).
 - [Style String Injector](./modules/style_string_injector) (v1.1.3).
 - [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
@@ -52,9 +52,8 @@ Nodes with versions below 1.0 are experimental or are still in a state of develo
 
 ## Latest release
 
-### 1.2.3
-- Update Style String Injector node.
-- Added the Unified Sampler Selector node.
+### 1.2.4
+- Added new node to Unified Model Loader.
 
 ## Installation
 
