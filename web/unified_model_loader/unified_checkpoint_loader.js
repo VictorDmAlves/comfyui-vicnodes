@@ -1,4 +1,5 @@
 import { app } from "../../../scripts/app.js";
+import { installLoRAStrengthPairs, migrateLegacyLoRAStrengths } from "./lora_strength_row.js";
 
 // A separate extension keeps the original Diffusion loader's UI untouched.
 const NODE_ID = "VicUnifiedCheckpointLoader";
@@ -57,9 +58,12 @@ app.registerExtension({
                 return result;
             };
         }
+        installLoRAStrengthPairs(node);
         const oldConfigure = node.onConfigure;
         node.onConfigure = function (...args) {
             const result = oldConfigure?.apply(this, args);
+            installLoRAStrengthPairs(this);
+            migrateLegacyLoRAStrengths(this, args[0]);
             queueMicrotask(() => refresh(this));
             return result;
         };

@@ -16,8 +16,8 @@ class UnifiedModelLoader:
     CATEGORY = "VicNodes/Loaders"
     DESCRIPTION = (
         "Unified native Diffusion Model, Single/Dual CLIP, VAE and four-slot "
-        "LoRA loader. LoRAs are applied in ascending slot order with one "
-        "strength per slot for both MODEL and CLIP."
+        "LoRA loader. LoRAs are applied in ascending slot order with "
+        "independent MODEL and CLIP strengths per slot."
     )
 
     @classmethod
@@ -73,14 +73,25 @@ class UnifiedModelLoader:
         native_strength.setdefault("default", 1.0)
         native_strength.setdefault("step", 0.01)
         native_strength["tooltip"] = (
-            "LoRA strength applied equally to the diffusion MODEL and CLIP. "
-            "Set to 0 or choose None to skip the slot."
+            "MODEL strength for this LoRA. Set both MODEL and CLIP to "
+            "0, or select None, to skip the slot."
         )
         choices = ["None"] + [x for x in lora["lora_name"][0] if x != "None"]
         for i in range(1, 5):
             suffix = f"{i:02d}"
             required[f"lora_{suffix}"] = (choices,)
+            # Preserve the original model strength key and ordering. Existing
+            # Workflows store widgets_values positionally.
             required[f"strength_{suffix}"] = ("FLOAT", dict(native_strength))
+
+        # Append new widgets rather than inserting them between legacy inputs:
+        # previously saved positional widgets_values remain aligned.
+        clip_strength = dict(lora.get("strength_clip", lora["strength_model"])[1])
+        clip_strength.setdefault("default", 1.0)
+        clip_strength.setdefault("step", 0.01)
+        clip_strength["tooltip"] = "CLIP strength for this LoRA (independent of MODEL)."
+        for i in range(1, 5):
+            required[f"strength_clip_{i:02d}"] = ("FLOAT", dict(clip_strength))
 
         return {"required": required}
 
@@ -108,6 +119,10 @@ class UnifiedModelLoader:
         strength_03=1.0,
         lora_04="None",
         strength_04=1.0,
+        strength_clip_01=None,
+        strength_clip_02=None,
+        strength_clip_03=None,
+        strength_clip_04=None,
     ):
         # No checkpoint caching or custom weight decoding: use core loaders.
         model = nodes.UNETLoader().load_unet(model_name, weight_dtype)[0]
@@ -129,15 +144,21 @@ class UnifiedModelLoader:
         vae = nodes.VAELoader().load_vae(vae_name)[0]
 
         slots = (
-            (lora_01, strength_01),
-            (lora_02, strength_02),
-            (lora_03, strength_03),
-            (lora_04, strength_04),
+            (lora_01, strength_01, strength_clip_01),
+            (lora_02, strength_02, strength_clip_02),
+            (lora_03, strength_03, strength_clip_03),
+            (lora_04, strength_04, strength_clip_04),
         )
-        for loader, (lora_name, strength) in zip(self._lora_loaders, slots):
-            if not lora_name or lora_name == "None" or float(strength) == 0.0:
+        for loader, (lora_name, model_strength, clip_strength) in zip(self._lora_loaders, slots):
+            if not lora_name or lora_name == "None":
+                continue
+            # None supports older programmatic callers that supplied only
+            # strength_XX (previously used for both MODEL and CLIP).
+            model_amount = float(model_strength)
+            clip_amount = model_amount if clip_strength is None else float(clip_strength)
+            if model_amount == 0.0 and clip_amount == 0.0:
                 continue
             model, clip = loader.load_lora(
-                model, clip, lora_name, float(strength), float(strength)
+                model, clip, lora_name, model_amount, clip_amount
             )
         return (model, clip, vae)

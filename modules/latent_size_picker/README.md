@@ -14,6 +14,10 @@ This combines the resolution picker and model-specific empty-latent selection in
 
 ## Latest release
 
+### 1.0.2
+- Recognize `Ideogram46` in `latent_type = Auto` and reuse ComfyUI's native FLUX.2 empty latent generator.
+- Requires a ComfyUI version with native Ideogram 4.6 support (v0.48.0 or later).
+
 ### 1.0.1
 - Fix fir Qwen Image 2.1: Fixed an issue where generated images had half the selected width and height (e.g., 896×1152 incorrectly producing 448×576).
 - Fix for Hunyuan Image 2.1: Corrected latent compression metadata to prevent unintended resolution scaling.
@@ -37,12 +41,15 @@ This combines the resolution picker and model-specific empty-latent selection in
 | Qwen Image (original / 2511 / 2512) | Wan21 (image-family configuration) | `EmptySD3LatentImage` | 16 channels, 8× |
 | Anima / Krea 2 / JoyImage | Wan21 (image-family configuration) | `EmptySD3LatentImage` | 16 channels, 8× |
 | FLUX.2 / FLUX.2 Klein / MOSS-Image / Ideogram 4 / Ernie Image / MageFlow | Flux2 | `EmptyFlux2LatentImage` | 128 channels, 16× |
+| Ideogram 4.6 | Ideogram46 (Flux2-based) | `EmptyFlux2LatentImage` | 128 channels, 16× |
 | Qwen Image 2.1 | QwenImage21 | `EmptyLatentImage` + `comfy.sample.fix_empty_latent_channels` | 64 channels, 16× |
 | Hunyuan Image 2.1 (base) | HunyuanImage21 | `EmptyLatentImage` + `comfy.sample.fix_empty_latent_channels` | 64 channels, 32× |
 | WAN 2.1 / WAN 2.2 14B (single image) | Wan21 (temporal model) | `EmptyLatentImage`; adapted by `KSampler` | Picker output: 4D, 4 channels, 8×; sampler adapts to 5D, 16 channels, 1 frame |
 | WAN 2.2 TI2V 5B (single image) | Wan22 (temporal model) | `Wan22ImageToVideoLatent` empty-image path, fixed internally to `length=1` | 5D, 48 channels, 16×, 1 frame |
 
 The Qwen Image 2.1 and Hunyuan Image 2.1 paths use **ComfyUI's native empty-latent conversion**, retaining the correct 16× or 32× spatial-scale metadata so a downstream sampler does not resize the latent again. For WAN 2.1/2.2 14B single-image generation, the picker deliberately returns the same standard empty latent used by the Essentials-style picker, letting the sampler perform its native conversion. For WAN 2.2 TI2V 5B, the native path produces one temporal slice; `batch_size` still controls the number of images.
+
+**Ideogram 4.6:** `Auto` recognizes the native `Ideogram46` latent format and delegates empty latent creation to `EmptyFlux2LatentImage`. The model-specific normalization is performed by ComfyUI, not by this picker. If your Workflow uses `Ideogram4Scheduler`, connect this node's `width` and `height` outputs to the scheduler as well to keep the schedule matched to the chosen resolution.
 
 ## Inputs
 
@@ -86,6 +93,8 @@ If both size overrides are set, they take precedence over the aspect-ratio lock.
 - [ComfyUI — native WAN latent nodes](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_wan.py)
 - [ComfyUI — native empty-latent adjustment](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/sample.py)
 - [ComfyUI — latent formats and compression ratios](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/latent_formats.py)
+- [ComfyUI — Ideogram 4.6 native support (PR #18322)](https://github.com/Comfy-Org/ComfyUI/pull/18322)
+- [ComfyUI-Ideogram46 — migration to native ComfyUI v0.48.0](https://github.com/Silmas-Labs/ComfyUI-Ideogram46)
 - [ComfyUI — supported model mappings](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/supported_models.py)
 - [ComfyUI — Qwen Image 2.1 encoding and latent handling](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_qwen.py)
 - [ComfyUI — official MOSS-Image TXT2IMG Workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_moss_image_t2i.json)

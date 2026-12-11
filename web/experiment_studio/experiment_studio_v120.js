@@ -1,12 +1,12 @@
 import {app} from '../../../scripts/app.js';
-import {xyDimensions,resolveXYAxes,xyMatrix,xyCanvasLayout,extractPromptTexts,extractEffectiveParams,xySharedSettings,xyRunLegend} from './xy_plot.mjs?v=1.2.2';
-import {addPresetEffects} from './preset_dependencies.mjs?v=1.2.2';
+import {xyDimensions,resolveXYAxes,xyMatrix,xyCanvasLayout,extractPromptTexts,extractEffectiveParams,xySharedSettings,xyRunLegend} from './xy_plot.mjs?v=1.3.0';
+import {addPresetEffects} from './preset_dependencies.mjs?v=1.3.0';
 import {api} from '../../../scripts/api.js';
-import {getCandidates, getSeedTargets, buildPlan, planWithSeedStrategy, SEED_AXIS_KEY, MAX_AXES, makeRunPrompt, formatRun, getSelectedImage, prepareAxes, valuesForAxis, canDisableLora, parentValueKey} from './core.mjs?v=1.2.2';
-import {clampExportChars, getExportLayout, percent, duration, remainingMs, flattenCompletedImages, findFrameIndex, nextCompletedFrame, clearNodeOutputPreview} from './experiment_utils.mjs?v=1.2.2';
-import {modelChange, unloadBeforeModelSwitch} from './model_cache.mjs?v=1.2.2';
+import {getCandidates, getSeedTargets, buildPlan, planWithSeedStrategy, SEED_AXIS_KEY, MAX_AXES, makeRunPrompt, formatRun, getSelectedImage, prepareAxes, valuesForAxis, canDisableLora, parentValueKey, linkedParentChoices} from './core.mjs?v=1.3.0';
+import {clampExportChars, getExportLayout, percent, duration, remainingMs, flattenCompletedImages, findFrameIndex, nextCompletedFrame, clearNodeOutputPreview} from './experiment_utils.mjs?v=1.3.0';
+import {modelChange, unloadBeforeModelSwitch} from './model_cache.mjs?v=1.3.0';
 // ComfyUI serves extension JavaScript as native ES modules; load CSS as a stylesheet.
-const styleHref = new URL('./studio.css?v=1.2.2', import.meta.url).href;
+const styleHref = new URL('./studio.css?v=1.3.0', import.meta.url).href;
 const existingStyle = document.querySelector('link[data-ves-style]');
 if (existingStyle) existingStyle.href = styleHref;
 else {
@@ -17,7 +17,7 @@ else {
 
 const PLUGIN = 'Vic.ExperimentStudio';
 // Versioned browser entry point: avoid mixing a newly deployed extension with cached older modules.
-const EXTENSION_VERSION = '1.2.2';
+const EXTENSION_VERSION = '1.3.0';
 const CAPTURE_TYPE = 'VicExperimentStudio';
 const PAGE_SIZE = 16;
 const sessions = new WeakMap();
@@ -310,7 +310,7 @@ function makeSession(node) {
     durations:[], liveStep:0, liveMax:0, liveNode:'', livePhase:'idle',
     livePreviewURL:null, lastPreviewAt:0, liveTimers:null, liveListeners:[],
     liveReceiving:false, liveConfirmed:false, previewFrames:0, lastPreviewBlob:null, samplingStart:0,
-    confirmResetAxes:false, advancedOpen:false};
+    confirmResetAxes:false, confirmRemoveAxisId:null, advancedOpen:false};
   const stored=savedState(ctx);
   ctx.results=stored.results || []; ctx.sessionPrefix=stored.sessionPrefix || '';
   ctx.selectedImageIndices=stored.selectedImageIndices || {}; ctx.sourcePrompts=stored.sourcePrompts || null;
@@ -331,6 +331,8 @@ async function snapshotWorkflow(ctx) {
   ctx.axes=ctx.axes.filter(a=>keys.has(a.key));
   if (!ctx.axes.length) ctx.axes=[newAxis(chooseDefault(ctx.candidates))];
   normalizeAxisIds(ctx.axes);
+  const repairs=repairLinks(ctx.axes);
+  if(repairs.length)ctx.notice={message:`Invalid Nested Axes were restored to Independent: ${repairs.map(i=>'Axis '+i).join(', ')}.`,type:'warning'};
   ctx.captureId=String(ctx.node.id);
   ctx.seedTargets=getSeedTargets(output);
   persist(ctx);
@@ -353,55 +355,99 @@ async function getEnumOptions(ctx, candidate) {
   } catch (_error) { /* optional suggestions */ }
 }
 
-function linkedParentValues(ctx, parent) {
-  try {
-    const independent=ctx.axes.filter(a=>!a.linkedTo);
-    const group=prepareAxes(ctx.apiPrompt,ctx.captureId,independent)
-      .find(p=>p.candidate.key===parent.key);
-    return group?.values || [];
-  } catch (_error) { return []; }
+function axisAncestors(axes,axis) {
+  const list=[];const visited=new Set();
+  let current=axis;
+  while(current){
+    if(visited.has(current.id)) break;
+    visited.add(current.id); list.unshift(current);
+    current=current.linkedTo?axes.find(item=>item.id===current.linkedTo):null;
+  }
+  return list;
 }
-function ruleFor(axis, key) {
-  return axis.linkedValues?.[parentValueKey(key)] || {mode:'keep',values:''};
+function axisDescendants(axes,id) {
+  const descendantIds=new Set();
+  let pending=[id];
+  while(pending.length) {
+    const next=pending.pop();
+    for(const axis of axes){
+      if(axis.linkedTo===next && !descendantIds.has(axis.id)){
+        descendantIds.add(axis.id);pending.push(axis.id);
+      }
+    }
+  }
+  return descendantIds;
 }
-function buildLinkedRows(ctx, axis, idx, candidate, enumOptions) {
+function canNestUnder(ctx,axis,parent) {
+  return !axisAncestors(ctx.axes,parent).some(item=>item.key===axis.key);
+}
+function invalidateDescendantRules(axes,changedId) {
+  // A path-scoped rule is no longer valid after an ancestor's value/source
+  // changes. Preserve descendant links but discard obsolete path rules.
+  for(const axis of axes) if(axisDescendants(axes,changedId).has(axis.id)) axis.linkedValues={};
+}
+function repairLinks(axes) {
+  const repaired=[];
+  for(let i=0;i<axes.length;i++) {
+    const axis=axes[i];
+    if(!axis.linkedTo) continue;
+    const parentIndex=axes.findIndex(p=>p.id===axis.linkedTo);
+    if(parentIndex<0 || parentIndex>=i || axisAncestors(axes,axes[parentIndex]).some(p=>p.key===axis.key)) {
+      axis.linkedTo=''; axis.linkedValues={};repaired.push(i+1);
+    }
+  }
+  return repaired;
+}
+function ruleFor(axis,key) {
+  return axis.linkedValues?.[key] || {mode:'keep',values:''};
+}
+function buildLinkedRows(ctx,axis,idx,candidate,enumOptions) {
   const parent=ctx.axes.find(a=>a.id===axis.linkedTo);
-  if (!parent) return '<p class="ves-validation">Parent axis not found. Choose a valid independent axis.</p>';
-  const values=linkedParentValues(ctx,parent);
-  if (!values.length) return '<p class="ves-validation">Enter valid values in the parent axis first.</p>';
+  if(!parent) return '<p class="ves-validation">Parent axis not found. Choose an earlier axis.</p>';
+  let choices=[];
+  try { choices=linkedParentChoices(ctx.apiPrompt,ctx.captureId,ctx.axes,parent.id,ctx.mode,ctx.fixedSeed); }
+  catch(error) {return `<p class="ves-validation">${esc(error.message)}</p>`;}
+  if(!choices.length) return '<p class="ves-validation">No explicit values are available on this parent branch. Set its parent to Set value(s), or use an independent axis.</p>';
   const disable=canDisableLora(ctx.apiPrompt,candidate);
   const suggested=enumOptions.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
-  const rows=values.map((parentValue, r) => {
-    const key=parentValueKey(parentValue);
+  const rows=choices.map((choice,r)=> {
+    const key=choice.key;
     const rule=ruleFor(axis,key);
-    const choice=['keep','value','disable'].includes(rule.mode) ? rule.mode : 'keep';
+    const selected=['keep','value','disable'].includes(rule.mode)?rule.mode:'keep';
+    const label=parent.linkedTo?choice.label:String(choice.value);
     return `<div class="ves-linked-row">
-      <div class="ves-linked-parent"><span class="ves-linked-index">${r+1}</span><span title="${esc(key)}">${esc(key)}</span></div>
+      <div class="ves-linked-parent"><span class="ves-linked-index">${r+1}</span><span title="${esc(choice.label)}">${esc(label)}</span></div>
       <div class="ves-linked-control">
         <select class="ves-select" data-rule-mode="${idx}" data-parent-value="${esc(key)}">
-          <option value="keep" ${choice==='keep'?'selected':''}>Keep original</option>
-          <option value="value" ${choice==='value'?'selected':''}>Set value(s)</option>
-          ${disable?`<option value="disable" ${choice==='disable'?'selected':''}>Disable LoRA (0 strength)</option>`:''}
+          <option value="keep" ${selected==='keep'?'selected':''}>Keep original</option>
+          <option value="value" ${selected==='value'?'selected':''}>Set value(s)</option>
+          ${disable?`<option value="disable" ${selected==='disable'?'selected':''}>Disable LoRA (0 strength)</option>`:''}
         </select>
-        ${choice==='value'?`<textarea class="ves-textarea ves-linked-value" rows="2" data-rule-values="${idx}" data-parent-value="${esc(key)}" placeholder="One or more values, separated by commas or lines">${esc(rule.values ?? '')}</textarea>
+        ${selected==='value'?`<textarea class="ves-textarea ves-linked-value" rows="2" data-rule-values="${idx}" data-parent-value="${esc(key)}" placeholder="One or more values, separated by commas or lines">${esc(rule.values??'')}</textarea>
         ${enumOptions.length?`<select class="ves-select" data-rule-enum="${idx}" data-parent-value="${esc(key)}"><option value="">Add available value...</option>${suggested}</select>`:''}`:''}
       </div>
     </div>`;
   }).join('');
-  return `<div class="ves-linked-settings"><div class="ves-linked-heading"><strong>Parent choice</strong><strong>Dependent setting</strong></div>${rows}
-    <small class="ves-axis-hint">Keep original preserves the workflow's current value (it does not turn off an active LoRA). ${disable?'Disable LoRA sets the native loader strengths to zero for that run.':''} Set value(s) may contain several alternatives.</small></div>`;
+  return `<div class="ves-linked-settings"><div class="ves-linked-heading"><strong>${parent.linkedTo?'Parent branch':'Parent choice'}</strong><strong>Dependent setting</strong></div>${rows}
+    <small class="ves-axis-hint">Keep original preserves the Workflow value and does not activate deeper nested axes, even if that value matches a child rule. ${disable?'Disable LoRA sets native loader strengths to zero.':''} Set value(s) explicitly activates this branch for its descendants.</small></div>`;
 }
+
 function buildAxes(ctx) {
   return ctx.axes.map((axis,idx)=> {
     const c=ctx.candidates.find(x=>x.key===axis.key);
     const opts=ctx.candidates.map(x =>
       `<option value="${esc(x.key)}" ${x.key===axis.key?'selected':''}>${esc(x.label)}</option>`).join('');
     const enumOptions=availableOptionsForAxis(ctx,axis);
-    const possibleParents=ctx.axes.slice(0,idx).filter(a=>!a.linkedTo && a.key!==axis.key);
+    const possibleParents=ctx.axes.slice(0,idx).filter(a=>canNestUnder(ctx,axis,a));
     const parentOptions=possibleParents.map(p=>`<option value="${esc(p.id)}" ${axis.linkedTo===p.id?'selected':''}>Nested under Axis ${ctx.axes.indexOf(p)+1} (${esc(ctx.candidates.find(c=>c.key===p.key)?.inputName || p.key)})</option>`).join('');
     const linked=!!axis.linkedTo;
+    const depth=linked?Math.max(0,axisAncestors(ctx.axes,axis).length-1):0;
+    const chain=linked?axisAncestors(ctx.axes,axis).map(a=>`Axis ${ctx.axes.indexOf(a)+1} (${esc(ctx.candidates.find(c=>c.key===a.key)?.inputName||a.key)})`).join(' → '):'';
+    const descendants=axisDescendants(ctx.axes,axis.id).size;
     return `<section class="ves-axis ${linked?'ves-axis-nested':''}" data-index="${idx}">
-      <div class="ves-axis-top"><strong>Axis ${idx+1}${linked?' · Nested':''}</strong><button type="button" class="ves-icon-btn" data-action="remove-axis" data-index="${idx}" title="Remove axis" ${ctx.axes.length===1?'disabled':''}>×</button></div>
+      <div class="ves-axis-top"><strong>Axis ${idx+1}${linked?` · Nested level ${depth}`:''}</strong><button type="button" class="ves-icon-btn" data-action="remove-axis" data-index="${idx}" title="${descendants?'Remove axis and nested descendants':'Remove axis'}" ${ctx.axes.length===1?'disabled':''}>×</button></div>
+      ${linked?`<small class="ves-axis-breadcrumb" title="${esc(chain)}">${chain}</small>`:''}
+      ${ctx.confirmRemoveAxisId===axis.id?`<div class="ves-axis-confirm">Remove Axis ${idx+1} and ${descendants} dependent axis${descendants===1?'':'es'}? <button type="button" class="ves-btn" data-action="confirm-remove-axis" data-index="${idx}">Confirm removal</button><button type="button" class="ves-btn" data-action="cancel-remove-axis">Cancel</button></div>`:''}
       <label class="ves-label">Node / input</label><select class="ves-select" data-axis="${idx}" data-field="key">${opts}</select>
       ${idx?`<div><label class="ves-label">Relationship</label><select class="ves-select" data-axis="${idx}" data-field="linkedTo"><option value="" ${!linked?'selected':''}>Independent (cross / pair)</option>${parentOptions}</select></div>`:''}
       ${linked ? buildLinkedRows(ctx,axis,idx,c,enumOptions) : `
@@ -642,7 +688,7 @@ function renderSetup(ctx) {
   }
   const locked=ctx.working || ctx.preparing;
   return `<div class="ves-layout"><div class="ves-config">
-    <h3>Configuration <span class="ves-tag">v1.1.0</span></h3>
+    <h3>Configuration <span class="ves-tag">v1.3.0</span></h3>
     <div class="ves-two ves-fields"><div><label class="ves-label">Seed mode</label><select class="ves-select" data-config="seedMode" ${locked?'disabled':''}>
       <option value="fixed" ${ctx.seedMode==='fixed'?'selected':''}>Fixed / Seed axis</option>
       <option value="random" ${ctx.seedMode==='random'?'selected':''}>Random per run</option></select></div>
@@ -676,7 +722,7 @@ function renderSetup(ctx) {
     <div class="ves-axis-toolbar"><button type="button" class="ves-btn ves-add-axis" data-action="add-axis" ${ctx.axes.length>=MAX_AXES||locked?'disabled':''}>+ Add axis</button>
     ${ctx.confirmResetAxes?`<button type="button" class="ves-btn ves-reset-axes ves-reset-confirm" data-action="reset-axes" ${locked?'disabled':''}>Confirm reset</button><button type="button" class="ves-btn ves-reset-axes" data-action="cancel-reset-axes">Cancel</button>`:`<button type="button" class="ves-btn ves-reset-axes" data-action="reset-axes" ${locked||!ctx.candidates.length?'disabled':''} title="Restore one default axis without changing seeds or results">Reset Axes</button>`}</div>
     <p class="ves-axis-cap">${ctx.axes.length} / ${MAX_AXES} axes · Maximum 96 planned generations</p>
-    <p class="ves-hint">Fixed mode preserves the previous behavior: the seed stays fixed, or a Seed axis can override it. Random mode draws a unique seed per run and optionally repeats each configuration. Repeated independent axes merge their alternatives, and Nested Axes still restrict child values to the selected parent. Connected widget inputs cannot be changed directly.</p>
+    <p class="ves-hint">Fixed mode preserves the previous behavior: the seed stays fixed, or a Seed axis can override it. Random mode draws a unique seed per run and optionally repeats each configuration. Repeated independent axes merge their alternatives, and Multi-Level Nested Axes restrict descendant values to explicit parent choices, without activating Keep original branches. Connected widget inputs cannot be changed directly.</p>
   </div><div class="ves-preview"><h3>Experiment preview</h3>
     <div class="ves-stat"><span>Planned generations</span><strong>${error?'—':count}</strong></div>
     <div class="ves-stat"><span>Seed targets</span><strong>${ctx.seedTargets?.length ?? 0}</strong></div>
@@ -961,6 +1007,7 @@ function resume(ctx) {
 async function handleAction(ctx,button) {
   const action=button.dataset.action,idx=Number(button.dataset.index);
   if (action!=='reset-axes' && action!=='cancel-reset-axes') ctx.confirmResetAxes=false;
+  if(!['remove-axis','confirm-remove-axis','cancel-remove-axis'].includes(action))ctx.confirmRemoveAxisId=null;
   switch(action) {
     case 'close':ctx.root?.remove();ctx.root=null;currentOverlay=null;return;
     case 'dismiss':ctx.notice=null;break;
@@ -976,7 +1023,24 @@ async function handleAction(ctx,button) {
       else ctx.notice={message:'No more available parameters.',type:'warning'};
       break;
     }
-    case 'remove-axis':if(!ctx.working&&ctx.axes.length>1) {const removed=ctx.axes.splice(idx,1)[0];for(const a of ctx.axes)if(a.linkedTo===removed.id)a.linkedTo='';}break;
+    case 'remove-axis': {
+      if(ctx.working||ctx.axes.length<=1||!ctx.axes[idx]) break;
+      const axis=ctx.axes[idx];
+      const descendants=axisDescendants(ctx.axes,axis.id);
+      if(descendants.size){ctx.confirmRemoveAxisId=axis.id;break;}
+      ctx.axes.splice(idx,1);ctx.presetInspection=null;break;
+    }
+    case 'confirm-remove-axis': {
+      const axis=ctx.axes[idx];
+      if(ctx.working||!axis||axis.id!==ctx.confirmRemoveAxisId)break;
+      const removedIds=axisDescendants(ctx.axes,axis.id);removedIds.add(axis.id);
+      ctx.axes=ctx.axes.filter(a=>!removedIds.has(a.id));
+      if(!ctx.axes.length){const candidate=chooseDefault(ctx.candidates);if(candidate)ctx.axes=[newAxis(candidate)];}
+      ctx.confirmRemoveAxisId=null;ctx.presetInspection=null;
+      ctx.notice={message:`Removed the selected axis and its ${removedIds.size-1} nested descendant(s). Other axes were preserved.`,type:'info'};
+      break;
+    }
+    case 'cancel-remove-axis':ctx.confirmRemoveAxisId=null;break;
     case 'reset-axes': {
       if(ctx.working||ctx.preparing) break;
       if(!ctx.confirmResetAxes) {ctx.confirmResetAxes=true;break;}
@@ -1036,7 +1100,7 @@ async function openStudio(node) {
   });
   overlay.addEventListener('change',e=>{
     const c=e.target;
-    ctx.confirmResetAxes=false;
+    ctx.confirmResetAxes=false;ctx.confirmRemoveAxisId=null;
     if(c.dataset.liveToggle!==undefined) {ctx.previewEnabled=!!c.checked;persist(ctx);if(!ctx.previewEnabled)clearLivePreview(ctx);render(ctx);return;}
     if(c.dataset.liveFrequency!==undefined) {ctx.previewFrequency=c.value==='reduced'?'reduced':'normal';persist(ctx);return;}
     if (c.dataset.enum!==undefined) {
@@ -1082,15 +1146,16 @@ async function openStudio(node) {
         const candidate=ctx.candidates.find(x=>x.key===c.value);
         const id=axis.id, linkedTo=axis.linkedTo;
         Object.assign(axis,newAxis(candidate),{id,linkedTo,linkedValues:{}});
-        if (axis.linkedTo && ctx.axes.find(a=>a.id===axis.linkedTo)?.key===axis.key) axis.linkedTo='';
-        // Children cannot target the same input as their parent.
-        for (const child of ctx.axes) if (child.linkedTo===id && child.key===axis.key) child.linkedTo='';
+        invalidateDescendantRules(ctx.axes,id);
+        const repaired=repairLinks(ctx.axes);
+        if(repaired.length)ctx.notice={message:`Some relationships became invalid after the parameter change: ${repaired.map(i=>'Axis '+i).join(', ')}. Those axes were restored to Independent.`,type:'warning'};
         getEnumOptions(ctx,candidate);
       } else if(axis) {
         axis[c.dataset.field]=c.value;
         if (c.dataset.field==='linkedTo') {
           axis.linkedValues={};
-          if (axis.linkedTo) for (const child of ctx.axes) if (child.linkedTo===axis.id) child.linkedTo='';
+          invalidateDescendantRules(ctx.axes,axis.id);
+          repairLinks(ctx.axes);
         }
       }
     }

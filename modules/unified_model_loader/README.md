@@ -12,6 +12,10 @@ The **Unified Model Loader** module provides two nodes that combine existing Com
 
 ## Latest release
 
+### v1.1.1
+- Added independent **MODEL** and **CLIP** strengths for each of the four LoRA slots on both nodes.
+- Displayed each pair side by side in one compact row (`model | clip`), directly below its LoRA selector. Click a number to edit it, or use the left/right arrows for small adjustments.
+
 ### 1.1.0
 - Added **Unified Model Loader (Checkpoint)** with native checkpoint loading and optional Single/Dual CLIP or external VAE overrides.
 - Renamed the existing node to **Unified Model Loader (Diffusion)** in the menu and node display **only**. Its internal ID, inputs, output order, backend code, and frontend code are unchanged.
@@ -36,9 +40,11 @@ Use this node when the diffusion model, text encoder(s), and VAE are stored sepa
 | `clip_name_1`, `clip_name_2` | Select the text encoder(s) appropriate for the model. |
 | `clip_type_single`, `clip_type_dual`, `clip_device` | Native encoder type and device options. |
 | `vae_name` | Select an external VAE. |
-| `lora_01`–`lora_04`, `strength_01`–`strength_04` | Up to four sequential LoRAs. |
+| `lora_01`–`lora_04` | Up to four sequential LoRAs. |
+| `strength_01`–`strength_04` | MODEL strength for each LoRA (existing input names). |
+| `strength_clip_01`–`strength_clip_04` | Independent CLIP strength for each LoRA. |
 
-For instance, with **MOSS Image**, use `Single` CLIP with `moss_image` (if available in your ComfyUI version) and matching files. With **FLUX.1**, use `Dual` with `flux` and matching `clip_l` and `t5xxl` encoders.
+For **MOSS Image**, use `Single` CLIP with `moss_image` (if available in your ComfyUI version) and matching files. For **FLUX.1**, use `Dual` with `flux` and matching `clip_l` and `t5xxl` encoders.
 
 ### Unified Model Loader (Checkpoint)
 
@@ -52,13 +58,15 @@ Choose a checkpoint in `ckpt_name`. By default, `clip_mode = Checkpoint` and `va
 | `clip_type_single`, `clip_type_dual`, `clip_device` | Native CLIP options for an external encoder. |
 | `vae_mode` | `Checkpoint` (default) or `External`. |
 | `vae_name` | Select an external VAE only when `vae_mode = External`. |
-| `lora_01`–`lora_04`, `strength_01`–`strength_04` | Up to four sequential LoRAs. |
+| `lora_01`–`lora_04` | Up to four sequential LoRAs. |
+| `strength_01`–`strength_04` | MODEL strength for each LoRA (existing input names). |
+| `strength_clip_01`–`strength_clip_04` | Independent CLIP strength for each LoRA. |
 
 The optional CLIP and VAE selectors are hidden unless their override mode is enabled. External selections **replace** the corresponding component returned by the checkpoint; they do not merge it. Choose compatible encoders and VAEs for the checkpoint architecture. If a checkpoint omits a required component, select an appropriate external replacement.
 
 ### Applying LoRAs
 
-Both nodes apply LoRAs from slot `01` to `04` using native `LoraLoader`. Each slot has one strength applied equally to `MODEL` and `CLIP`. Set its LoRA to `None` or its strength to `0` to skip it. LoRAs are applied **after** any optional CLIP replacement on the Checkpoint node; the VAE is unaffected.
+Both nodes apply LoRAs from slot `01` to `04` using native `LoraLoader`. Each LoRA has two independent strengths: **model** affects `MODEL`, while **clip** affects `CLIP`. In the classic ComfyUI canvas they are displayed side by side below the LoRA selector, without adding four extra visible rows. Set the LoRA to `None`, or set **both** strengths to `0`, to skip the slot. Setting only one strength to `0` still applies the LoRA to the other component. LoRAs are applied **after** any optional CLIP replacement on the Checkpoint node; the VAE is unaffected.
 
 ## Implementation Notes
 
@@ -68,6 +76,7 @@ Both nodes apply LoRAs from slot `01` to `04` using native `LoraLoader`. Each sl
 - The LoRA slots use native per-slot loader instances and normal ComfyUI model management; the module does not implement its own model cache.
 - Because each unified node combines multiple operations, changing one setting can re-execute its loading pipeline instead of reusing intermediate node outputs.
 - The interface never forces a `setSize()` call when switching CLIP or VAE modes. Manually chosen node dimensions remain under ComfyUI's Workflow serialization.
+- The paired strength controls are presentation-only Canvas widgets. The real FLOAT inputs remain native, independently serialized and passed to ComfyUI's `LoraLoader.load_lora(model, clip, name, strength_model, strength_clip)`.
 
 ## Sources
 

@@ -113,97 +113,190 @@ export function prepareAxes(apiPrompt, captureId, axes) {
   return prepared;
 }
 
-/** Independent axes use the original cross/pair modes. Linked axes expand only the
- * branch chosen by their parent, never a Cartesian product across unrelated UNETs. */
-export function buildPlan(apiPrompt, captureId, axes, mode, seedText, maxRuns = MAX_RUNS) {
-  if (!Array.isArray(axes) || !axes.length || axes.length > MAX_AXES) throw new Error(`Use 1–${MAX_AXES} axes.`);
-  if (mode !== 'cross' && mode !== 'pair') throw new Error('Unsupported combination mode.');
-  const fixedSeed = requireValidSeed(numeric(seedText, 'Default seed'));
-  const allCandidates = getCandidates(apiPrompt, captureId);
-  const byId = new Map();
-  const linked = [];
-  const roots = [];
-  const indexed = axes.map((axis, i) => ({...axis, id: axis.id || `legacy-${i}`}));
-  for (let i = 0; i < indexed.length; i++) {
-    const axis = indexed[i];
-    if (byId.has(axis.id)) throw new Error('Duplicate axis identifier; recreate the duplicated axis.');
-    const candidate = allCandidates.find(c => c.key === axis.key);
-    if (!candidate) throw new Error(`Missing parameter: ${axis.key}`);
-    if (axis.linkedTo) {
-      const parentIndex = indexed.findIndex(a => a.id === axis.linkedTo);
-      if (parentIndex < 0 || parentIndex >= i) throw new Error(`Axis ${i+1}: choose an earlier parent axis.`);
-      const parent = indexed[parentIndex];
-      if (parent.key === axis.key) throw new Error(`Axis ${i+1}: a linked axis must target a different parameter from its parent.`);
-      if (parent.linkedTo) throw new Error(`Axis ${i+1}: nested parents are not supported yet. Choose an independent parent.`);
-      linked.push({axis, candidate, parentKey: parent.key});
+/** Independent axes retain cross/pair semantics. Linked axes form a directed
+ * forest (a parent must precede its child in the UI), and are resolved in
+ * depth-first dependency order without activating Keep original branches.
+ *
+ * Selections retain their *explicit* state. An original value that happened
+ * to equal a configured child value MUST NOT activate grandchildren unless
+ * Set value(s) explicitly selected it. */
+function indexAxisGraph(axes, allCandidates) {
+  const indexed=axes.map((axis,i)=>({...axis,id:axis.id||`legacy-${i}`}));
+  const byId=new Map();
+  const roots=[];
+  const children=[];
+  for(let i=0;i<indexed.length;i++) {
+    const axis=indexed[i];
+    if(byId.has(axis.id)) throw new Error(`Axis ${i+1}: duplicate axis identifier.`);
+    const candidate=allCandidates.find(c=>c.key===axis.key);
+    if(!candidate) throw new Error(`Missing parameter: ${axis.key}`);
+    if(axis.linkedTo) {
+      const parentIndex=indexed.findIndex(a=>a.id===axis.linkedTo);
+      if(parentIndex<0 || parentIndex>=i) throw new Error(`Axis ${i+1}: choose an earlier parent axis (circular dependencies are not allowed).`);
+      const parent=indexed[parentIndex];
+      if(parent.key===axis.key) throw new Error(`Axis ${i+1}: a nested axis must use a different parameter from its parent.`);
+      // Nested descendants must not overwrite a parameter already assigned by
+      // their ancestor. Independent, repeated axes still merge as before.
+      let ancestor=parent;
+      const visited=new Set([axis.id]);
+      while(ancestor) {
+        if(visited.has(ancestor.id)) throw new Error(`Axis ${i+1}: circular relationship.`);
+        visited.add(ancestor.id);
+        if(ancestor.key===axis.key) throw new Error(`Axis ${i+1}: parameter is already controlled by an ancestor.`);
+        ancestor=ancestor.linkedTo ? indexed.find(a=>a.id===ancestor.linkedTo) : null;
+      }
+      children.push({axis,candidate});
     } else roots.push(axis);
-    byId.set(axis.id, axis);
+    byId.set(axis.id,axis);
   }
-  if (!roots.length) throw new Error('At least one independent axis is required.');
-  // Repeated independent axes are still combined into a single list of alternatives.
-  const prepared = prepareAxes(apiPrompt, captureId, roots);
-  const rootKeys = new Set(prepared.map(p => p.candidate.key));
-  const linkedKeys = new Set();
-  for (const child of linked) {
-    if (!rootKeys.has(child.parentKey)) throw new Error('Linked parent is not a valid independent axis.');
-    if (rootKeys.has(child.candidate.key) || linkedKeys.has(child.candidate.key)) {
+  return {indexed,byId,roots,children};
+}
+
+function choicePathKey(parent, selection) {
+  // Backwards compatibility: rules from v0.3 through v1.2.2 use the parent's
+  // raw value as the lookup key for one-level nesting.
+  if(!parent.linkedTo) return parentValueKey(selection.value);
+  // A nested parent can have the same value on separate ancestor branches.
+  // Key by full branch path, so each route gets its own dependent rule.
+  return `@path:${JSON.stringify(selection.path.map(step=>[step.id,parentValueKey(step.value)]))}`;
+}
+
+/** Generate the fully-resolved plan. The private selections are used by the
+ * frontend to offer valid, path-scoped child choices; only public settings
+ * change the submitted ComfyUI prompt. */
+export function buildPlan(apiPrompt,captureId,axes,mode,seedText,maxRuns=MAX_RUNS) {
+  if(!Array.isArray(axes)||!axes.length||axes.length>MAX_AXES) throw new Error(`Use 1–${MAX_AXES} axes.`);
+  if(mode!=='cross' && mode!=='pair') throw new Error('Unsupported combination mode.');
+  const fixedSeed=requireValidSeed(numeric(seedText,'Default seed'));
+  const allCandidates=getCandidates(apiPrompt,captureId);
+  const {roots,children}=indexAxisGraph(axes,allCandidates);
+  if(!roots.length) throw new Error('At least one independent axis is required.');
+  const prepared=prepareAxes(apiPrompt,captureId,roots);
+  const assignedKeys=new Set(prepared.map(p=>p.candidate.key));
+  for(const child of children) {
+    if(assignedKeys.has(child.candidate.key)) {
       throw new Error(`Linked parameter ${child.candidate.inputName} is already controlled by another axis.`);
     }
-    linkedKeys.add(child.candidate.key);
+    assignedKeys.add(child.candidate.key);
   }
-  const count = mode === 'cross'
-    ? prepared.reduce((n,p) => n*p.values.length,1)
-    : Math.max(...prepared.map(p => p.values.length));
-  if (count > maxRuns) throw new Error(`This experiment would generate ${count} runs. Maximum is ${maxRuns}. Reduce the axes.`);
-  if (mode === 'pair' && prepared.some(p => p.values.length !== count && p.values.length !== 1)) {
+  const count=mode==='cross'?prepared.reduce((n,p)=>n*p.values.length,1):Math.max(...prepared.map(p=>p.values.length));
+  if(count>maxRuns) throw new Error(`This experiment would generate ${count} runs. Maximum is ${maxRuns}. Reduce the axes.`);
+  if(mode==='pair' && prepared.some(p=>p.values.length!==count && p.values.length!==1)) {
     throw new Error('Pair by position requires the same number of values per parameter (or one constant value).');
   }
-  const plan = [];
-  for (let n = 0; n < count; n++) {
-    let subIndex = n;
-    const rootValues = new Map();
-    let seed = fixedSeed;
-    const settings = [];
-    for (let j = prepared.length - 1; j >= 0; j--) {
-      const group = prepared[j];
-      const idx = mode === 'cross' ? subIndex % group.values.length : (group.values.length === 1 ? 0 : n);
-      if (mode === 'cross') subIndex = Math.floor(subIndex / group.values.length);
-      rootValues.set(group.candidate.key, group.values[idx]);
+  // Existing independent axes that target the same field keep their merged
+  // value list. All their ids are marked active for dependency resolution.
+  const rootsByKey=new Map();
+  for(const root of roots) {
+    if(!rootsByKey.has(root.key)) rootsByKey.set(root.key,[]);
+    rootsByKey.get(root.key).push(root.id);
+  }
+  const plan=[];
+  for(let n=0;n<count;n++) {
+    let subIndex=n;
+    const rootValues=new Map();
+    for(let j=prepared.length-1;j>=0;j--) {
+      const group=prepared[j];
+      const idx=mode==='cross' ? subIndex%group.values.length : (group.values.length===1?0:n);
+      if(mode==='cross') subIndex=Math.floor(subIndex/group.values.length);
+      rootValues.set(group.candidate.key,group.values[idx]);
     }
-    for (const group of prepared) {
-      const value = rootValues.get(group.candidate.key);
-      if (group.candidate.key === SEED_AXIS_KEY) seed = requireValidSeed(value);
-      else settings.push({nodeId:group.candidate.nodeId,inputName:group.candidate.inputName,
-        value,label:group.candidate.label});
-    }
-    // One parent choice may have several child alternatives, e.g. one UNET with
-    // two LoRAs; expand within that branch. Independent axes still cross normally.
-    let branches = [{seed,settings}];
-    for (const {axis,candidate,parentKey} of linked) {
-      const parentValue = rootValues.get(parentKey);
-      const rule = axis.linkedValues?.[parentValueKey(parentValue)];
-      if (!rule || rule.mode === 'keep') continue;
-      let extra;
-      if (rule.mode === 'disable') {
-        if (!canDisableLora(apiPrompt,candidate)) throw new Error(`Cannot disable LoRA for ${candidate.label}. Use a native LoRA Loader.`);
-        extra = [{nodeId:candidate.nodeId,inputName:candidate.inputName,
-          value:'OFF',special:'disable_lora',label:candidate.label}];
-      } else if (rule.mode === 'value') {
-        const values = valuesForAxis({mode:'list',values:rule.values},candidate);
-        extra = values.map(value => ({nodeId:candidate.nodeId,inputName:candidate.inputName,
-          value,label:candidate.label}));
-      } else throw new Error(`Unsupported linked axis rule: ${rule.mode}`);
-      branches = branches.flatMap(b => extra.map(setting => ({seed:b.seed,settings:[...b.settings,setting]})));
-      if (plan.length + branches.length > maxRuns) {
-        throw new Error(`This experiment exceeds ${maxRuns} runs after linked-axis expansion. Reduce the child values.`);
+    let seed=fixedSeed;
+    const settings=[];
+    const selections={};
+    for(const group of prepared) {
+      const value=rootValues.get(group.candidate.key);
+      if(group.candidate.key===SEED_AXIS_KEY) seed=requireValidSeed(value);
+      else settings.push({nodeId:group.candidate.nodeId,inputName:group.candidate.inputName,value,label:group.candidate.label});
+      for(const id of rootsByKey.get(group.candidate.key)||[]) {
+        selections[id]={explicit:true,value,path:[{id,value}]};
       }
     }
-    for (const branch of branches) {
-      if (plan.length >= maxRuns) throw new Error(`This experiment exceeds ${maxRuns} runs. Reduce the axes.`);
-      plan.push({number:plan.length+1,seed:branch.seed,settings:branch.settings});
+    let branches=[{seed,settings,selections}];
+    for(const {axis,candidate} of children) {
+      const parent=axes.find(a=>(a.id||'')===axis.linkedTo);
+      // Legacy workflows can omit axis ids before snapshotWorkflow normalizes
+      // them, so refer to the indexed graph as a fallback.
+      const lookupParent=parent || roots.find(a=>a.id===axis.linkedTo) || children.find(x=>x.axis.id===axis.linkedTo)?.axis;
+      if(!lookupParent) throw new Error(`Axis ${axis.id}: parent axis not found.`);
+      branches=branches.flatMap(branch=>{
+        const selected=branch.selections[axis.linkedTo];
+        if(!selected?.explicit) {
+          return [{...branch,selections:{...branch.selections,[axis.id]:{explicit:false}}}];
+        }
+        const rule=axis.linkedValues?.[choicePathKey(lookupParent,selected)];
+        if(!rule||rule.mode==='keep') {
+          return [{...branch,selections:{...branch.selections,[axis.id]:{explicit:false}}}];
+        }
+        let extras;
+        if(rule.mode==='disable') {
+          if(!canDisableLora(apiPrompt,candidate)) throw new Error(`Cannot disable LoRA for ${candidate.label}. Use a native LoRA Loader.`);
+          extras=[{nodeId:candidate.nodeId,inputName:candidate.inputName,value:'OFF',special:'disable_lora',label:candidate.label}];
+        } else if(rule.mode==='value') {
+          extras=valuesForAxis({mode:'list',values:rule.values},candidate).map(value=>({nodeId:candidate.nodeId,inputName:candidate.inputName,value,label:candidate.label}));
+        } else throw new Error(`Unsupported linked axis rule: ${rule.mode}`);
+        return extras.map(setting=>({
+          seed:candidate.key===SEED_AXIS_KEY ? requireValidSeed(setting.value) : branch.seed,
+          settings:candidate.key===SEED_AXIS_KEY ? branch.settings : [...branch.settings,setting],
+          selections:{...branch.selections,[axis.id]:{
+            explicit:true,value:setting.value,path:[...selected.path,{id:axis.id,value:setting.value}],
+          }},
+        }));
+      });
+      if(plan.length+branches.length>maxRuns) {
+        throw new Error(`This experiment exceeds ${maxRuns} runs after nested-axis expansion. Reduce the dependent values.`);
+      }
+    }
+    for(const branch of branches) {
+      if(plan.length>=maxRuns) throw new Error(`This experiment exceeds ${maxRuns} runs. Reduce the axes.`);
+      const run={number:plan.length+1,seed:branch.seed,settings:branch.settings};
+      // The UI needs branch selections for path-aware choices, but they should
+      // not inflate exported results or persistent storage.
+      Object.defineProperty(run,'axisSelections',{value:branch.selections,enumerable:false});
+      plan.push(run);
     }
   }
-  return {plan,seeds:getSeedTargets(apiPrompt),total:plan.length,uniqueAxes:prepared.length+linked.length};
+  return {plan,seeds:getSeedTargets(apiPrompt),total:plan.length,uniqueAxes:prepared.length+children.length};
+}
+
+/** Visible parent choices for the editor. For nested parents, enumerate only
+ * their ancestor chain and exclude values that were merely kept original.
+ * Returned keys uniquely identify the route for a descendant rule. */
+export function linkedParentChoices(apiPrompt,captureId,axes,parentId,mode='cross',seedText='0') {
+  const byId=new Map(axes.map((axis,i)=>[axis.id||`legacy-${i}`,axis]));
+  const chain=[];
+  const used=new Set();
+  let cursor=byId.get(parentId);
+  while(cursor) {
+    const id=cursor.id||`legacy-${axes.indexOf(cursor)}`;
+    if(used.has(id)) throw new Error('Circular axis relationships are not allowed.');
+    used.add(id);chain.unshift(cursor);
+    cursor=cursor.linkedTo?byId.get(cursor.linkedTo):null;
+    if(chain[0].linkedTo && !cursor) throw new Error('Parent relationship is missing.');
+  }
+  if(!chain.length) return [];
+  // Include duplicate independent axes sharing the chain root's parameter,
+  // preserving the old merged root-choice behavior.
+  const root=chain[0];
+  const selectedIds=new Set(chain.map(a=>a.id));
+  const subset=axes.filter(a=>selectedIds.has(a.id) || (!a.linkedTo && a.key===root.key));
+  const prepared=buildPlan(apiPrompt,captureId,subset,mode,seedText);
+  const parent=chain[chain.length-1];
+  const result=[];
+  const seen=new Set();
+  for(const run of prepared.plan) {
+    const selection=run.axisSelections?.[parentId];
+    if(!selection?.explicit) continue;
+    const key=choicePathKey(parent,selection);
+    if(seen.has(key)) continue;
+    seen.add(key);
+    const label=selection.path.map(step=>{
+      const axis=byId.get(step.id);
+      return `Axis ${axes.indexOf(axis)+1} (${axis?.key?.split('::').at(-1)||'seed'}: ${step.value})`;
+    }).join(' → ');
+    result.push({key,value:selection.value,label,path:selection.path});
+  }
+  return result;
 }
 
 /** Browser-side seed draw. Keep the seed inside JavaScript's exact integer range. */

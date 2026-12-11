@@ -1,4 +1,5 @@
 import { app } from "../../../scripts/app.js";
+import { installLoRAStrengthPairs, migrateLegacyLoRAStrengths } from "./lora_strength_row.js";
 
 const NODE_ID = "VicUnifiedModelLoader";
 
@@ -48,9 +49,12 @@ app.registerExtension({
             refresh(node);
             return result;
         };
+        installLoRAStrengthPairs(node);
         const oldConfigure = node.onConfigure;
         node.onConfigure = function (...args) {
             const result = oldConfigure?.apply(this, args);
+            installLoRAStrengthPairs(this);
+            migrateLegacyLoRAStrengths(this, args[0]);
             queueMicrotask(() => refresh(this));
             return result;
         };

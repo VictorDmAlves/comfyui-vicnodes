@@ -1,4 +1,4 @@
-"""VicNodes module - Latent Size Picker (compatible with standalone v1.0)."""
+"""VicNodes module - Latent Size Picker v1.0.2."""
 
 from .latent_size_picker import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 

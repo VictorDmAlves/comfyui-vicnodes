@@ -414,6 +414,10 @@ def encode_weighted(model, clip, full_positive: str):
     # support check, even with unrelated MODEL types.
     if not has_active_weight(spans):
         return model, CLIPTextEncode().encode(clip, clean)[0], "Neutral phrase weights (native passthrough)"
+    from .ideogram4_phrase_attention import is_ideogram4_model, apply_ideogram4
+    if model is not None and is_ideogram4_model(model):
+        patched, cond = apply_ideogram4(model, clip, clean, spans)
+        return patched, cond, "Ideogram 4 / 4.6"
     from .qwen21_phrase_attention import is_qwen21_model, is_qwen21_clip, encode_qwen21
     if model is not None and is_qwen21_model(model):
         patched, cond = encode_qwen21(model, clip, clean, spans)
@@ -440,6 +444,6 @@ def encode_weighted(model, clip, full_positive: str):
     raise ValueError(
         "Style String Injector Phrase Weighting: unsupported MODEL/CLIP architecture. "
         "Currently supported: Krea 2 (12x2560), MOSS-Image (native attention bias), "
-        "SDXL/Illustrious CLIP-L+G, and Qwen Image 2.1 (text-only). "
+        "SDXL/Illustrious CLIP-L+G, Qwen Image 2.1 (text-only), and Ideogram 4 / 4.6. "
         "Connect both MODEL and matching CLIP, or disable Phrase Weighting for native passthrough."
     )

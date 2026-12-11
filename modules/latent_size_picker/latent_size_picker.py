@@ -1,4 +1,4 @@
-"""Latent Size Picker - version 1.0.0 (VicNodes).
+"""Latent Size Picker - version 1.0.2 (VicNodes).
 
 Image-only size picker. WAN 14B uses the same ordinary 4D zero latent as
 comfyui_essentials; ComfyUI's KSampler normalizes it for the connected model.
@@ -115,7 +115,11 @@ def _detect_native_profile(model):
     if fmt == "hunyuanimage21" and channels == 64 and dims in (None, 2) and spatial == 32:
         return "hunyuan21"
 
-    if fmt == "flux2" and channels == 128 and spatial == 16 and dims in (None, 2):
+    # Ideogram 4.6 inherits the native Flux2 latent layout (128ch / 16x),
+    # but exposes its own Ideogram46 format for model-owned normalization.
+    # Only the empty latent *shape* is delegated here; ComfyUI handles
+    # Ideogram46 normalization internally.
+    if fmt in {"flux2", "ideogram46"} and channels == 128 and spatial == 16 and dims in (None, 2):
         return "flux2"
     if fmt in {"sd15", "sdxl", "sdxl_playground_2_5"} and channels == 4 and dims in (None, 2):
         return "standard"

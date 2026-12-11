@@ -76,12 +76,20 @@ class UnifiedCheckpointLoader:
         strength.setdefault("default", 1.0)
         strength.setdefault("step", 0.01)
         strength["tooltip"] = (
-            "One strength applied equally to MODEL and CLIP; None or 0 skips."
+            "MODEL strength for this LoRA; use None or set both weights to 0 to skip."
         )
         for index in range(1, 5):
             suffix = f"{index:02d}"
             required[f"lora_{suffix}"] = (lora_files,)
+            # Original key/position retained for existing Workflows.
             required[f"strength_{suffix}"] = ("FLOAT", dict(strength))
+
+        clip_strength = dict(lora.get("strength_clip", lora["strength_model"])[1])
+        clip_strength.setdefault("default", 1.0)
+        clip_strength.setdefault("step", 0.01)
+        clip_strength["tooltip"] = "CLIP strength for this LoRA (independent of MODEL)."
+        for index in range(1, 5):
+            required[f"strength_clip_{index:02d}"] = ("FLOAT", dict(clip_strength))
         return {"required": required}
 
     def __init__(self):
@@ -107,6 +115,10 @@ class UnifiedCheckpointLoader:
         strength_03=1.0,
         lora_04="None",
         strength_04=1.0,
+        strength_clip_01=None,
+        strength_clip_02=None,
+        strength_clip_03=None,
+        strength_clip_04=None,
     ):
         # Exact native CheckpointLoaderSimple behavior for the base MODEL,
         # embedded CLIP and embedded VAE; no custom model decoding.
@@ -136,15 +148,19 @@ class UnifiedCheckpointLoader:
             raise ValueError(f"Unsupported VAE mode: {vae_mode!r}")
 
         slots = (
-            (lora_01, strength_01),
-            (lora_02, strength_02),
-            (lora_03, strength_03),
-            (lora_04, strength_04),
+            (lora_01, strength_01, strength_clip_01),
+            (lora_02, strength_02, strength_clip_02),
+            (lora_03, strength_03, strength_clip_03),
+            (lora_04, strength_04, strength_clip_04),
         )
-        for loader, (name, amount) in zip(self._lora_loaders, slots):
-            if not name or name == "None" or float(amount) == 0.0:
+        for loader, (name, model_strength, clip_strength) in zip(self._lora_loaders, slots):
+            if not name or name == "None":
+                continue
+            model_amount = float(model_strength)
+            clip_amount = model_amount if clip_strength is None else float(clip_strength)
+            if model_amount == 0.0 and clip_amount == 0.0:
                 continue
             model, clip = loader.load_lora(
-                model, clip, name, float(amount), float(amount)
+                model, clip, name, model_amount, clip_amount
             )
         return (model, clip, vae)

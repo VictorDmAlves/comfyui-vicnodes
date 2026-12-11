@@ -20,14 +20,14 @@ class StyleStringInjector:
                 # Append after v1.0 serialized inputs to preserve old widgets_values.
                 "phrase_weighting": (["Disable", "Enable"], {"default": "Disable",
                                      "tooltip": "Enable model-specific Phrase Attention for (phrase:weight). "
-                                                "Requires MODEL for Krea 2/MOSS/Qwen 2.1 when weights are active. "
+                                                "Requires MODEL for Krea 2/MOSS/Qwen 2.1/Ideogram 4 when weights are active. "
                                                 "No weights = native passthrough."}),
             },
             "optional": {
                 # Keep preview before MODEL: v1.0 frontend finds it by name.
                 "preview": ("STRING", {"multiline": True, "default": "",
                                        "tooltip": "Read-only combined positive prompt. Connected STRING inputs show the last executed result."}),
-                "model": ("MODEL", {"tooltip": "Optional diffusion MODEL. Required for Krea 2, MOSS, Qwen Image 2.1 when weighting is active."}),
+                "model": ("MODEL", {"tooltip": "Optional diffusion MODEL. Required for Krea 2, MOSS, Qwen Image 2.1, Ideogram 4 / 4.6 weighting."}),
             }
         }
 

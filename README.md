@@ -32,10 +32,10 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Flux Klein Text Encode](./modules/flux_klein_text_encode) (v1.0).
 - [Visual Compare](./modules/visual_compare) (v1.0).
 - [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
-- [Unified Model Loader](./modules/unified_model_loader) (v1.1.0).
-- [Experiment Studio](./modules/experiment_studio) (v1.2.2).
-- [Style String Injector](./modules/style_string_injector) (v1.1.3).
-- [Latent Size Picker](./modules/latent_size_picker) (v1.0.1).
+- [Unified Model Loader](./modules/unified_model_loader) (v1.1.1).
+- [Experiment Studio](./modules/experiment_studio) (v1.2.3).
+- [Style String Injector](./modules/style_string_injector) (v1.1.4).
+- [Latent Size Picker](./modules/latent_size_picker) (v1.0.2).
 - [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
 - [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
 - [Fast Groups Control](./modules/fast_groups_control) (v1.0.1).
@@ -47,13 +47,16 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Smart Reroute](./modules/smart_reroute) (v1.0).
 - [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0).
 - [Unified Sampler Selector](./modules/unified_sampler_selector) (v1.0).
+- [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.2.4
-- Added new node to Unified Model Loader.
+### 1.2.5
+- Added Ideogram 4.6 Smart Sampler node.
+- Updated the nodes from Style String Injector, Latent Size Picker and Unified Model Loader to support Ideogram 4.6.
+- Updated the Experiment Studio suite.
 
 ## Installation
 
