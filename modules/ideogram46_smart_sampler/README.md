@@ -2,7 +2,7 @@
 
 # Ideogram 4.6 Smart Sampler
 
-**Native sampling, flexible sigma schedules, and reference attention control in a single node.**
+**Native sampling and flexible Smart sigma schedules in a single node.**
 
 ![Ideogram 4.6 Smart Sampler Workflow](./images/main.png)
 
@@ -13,6 +13,9 @@ A compact alternative to the Random Noise, Basic Guider, KSampler Select, Ideogr
 Requires a ComfyUI build with native Ideogram 4.6 support.
 
 ## Latest release
+
+### 1.0.1
+- Removed the experimental Reference Scheduling; still tackle on it before release.
 
 ### 1.0
 - Initial commit.
@@ -34,13 +37,13 @@ These are practical starting points selected from our [Experiment Studio](../exp
 | Multi-reference / pose transfer | Composition Focus | 0.50 | Euler Ancestral | 12 |
 | Creative variation | Smooth Warp | 0.75 | Euler | 12 |
 
-For all rows: `scheduler = ideogram_4.6`, `cfg = 1.0`, `denoise = 1.0`, `mu = 1.25`, `std = 2.25`, `alpha = 0.25`, `add_noise = enable`, and `reference_mode = Native`. Use Custom when setting individual values.
+For all rows: `scheduler = ideogram_4.6`, `cfg = 1.0`, `denoise = 1.0`, `mu = 1.25`, `std = 2.25`, `alpha = 0.25`, and `add_noise = enable`. Use Custom when setting individual values.
 
 **Photography:** Euler Ancestral is a personal preference for some images; Euler is the safe native default. Eight steps are a useful speed-oriented option. Sixteen steps are available for exploration, but did not consistently improve quality.
 
 **Typography:** Typography Focus can produce appealing editorial layouts and clean symbols, but it does not guarantee accurate spelling. Compare against Native or Stage Weighted if text fidelity matters. Specify exact wording in the structured prompt; avoid ambiguous descriptions that the model may render literally. BBoxes and reference conditioning are created upstream, not inside this sampler.
 
-**Multi-reference:** start with Composition Focus and native reference attention. Changing both sigma and reference profiles at once did not consistently improve results. The seed can strongly affect pose, expression and instruction adherence. ER SDE at 8 steps was also promising in one pose-transfer test.
+**Multi-reference:** start with Composition Focus. Reference attention remains native. The seed can strongly affect pose, expression and instruction adherence. ER SDE at 8 steps was also promising in one pose-transfer test.
 
 ### Second Pass / Upscale
 
@@ -53,7 +56,6 @@ For all rows: `scheduler = ideogram_4.6`, `cfg = 1.0`, `denoise = 1.0`, `mu = 1.
 | Denoise | 0.30 | 0.20 for more preservation; 0.40 for greater change |
 | CFG | 1.0 | Same |
 | Mu / Std / Alpha | 1.25 / 2.25 / 0.25 | Same |
-| Reference mode | Native | Native |
 | Add noise | enable | Same |
 
 Use the original output latent directly, or decode, upscale and VAE Encode again before the second sampler. Keep conditioning consistent with the intended result. Our final second-pass tests used 4xNomosUniDAT2_box, Euler, denoise 0.30 and a fixed second-pass seed of 25. Six steps are a practical compromise, not a measured speed or quality optimum. A second pass may reinterpret details, including lettering; skip it if the first pass already meets your needs.
@@ -64,7 +66,7 @@ Use the original output latent directly, or decode, upscale and VAE Encode again
 - Native Ideogram scheduler with automatic resolution detection from a 128-channel, 16× spatially compressed latent.
 - Standard ComfyUI samplers and schedulers, plus independent external SAMPLER and SIGMAS inputs.
 - Native noise, preview, mask and batch-index handling through SamplerCustomAdvanced.
-- Four Smart sigma profiles and independent, optional experimental Reference Scheduling.
+- Four Smart sigma profiles with native reference conditioning.
 - Passes structured conditioning through unchanged, including BBoxes and multiple reference latents.
 - Exact effective `used_sigmas` output for inspection or reuse.
 
@@ -104,8 +106,6 @@ For reference editing, feed the native reference-conditioning chain into `positi
 | add_noise | enable | Select random noise or empty noise. |
 | mode | Native | Smart sigma profile. |
 | sigma_strength | 0.50 | Blend amount from 0 (native curve) to 1 (full profile). |
-| reference_mode | Native | Optional experimental reference attention profile. |
-| reference_strength | 0.50 | Attenuation depth, not a direct reference image weight. |
 
 ### Presets
 
@@ -116,7 +116,7 @@ For reference editing, feed the native reference-conditioning chain into `positi
 | Extended 16 | 16 | Longer schedule for experimentation. |
 | Custom | Manual | Explicit settings. |
 
-Presets apply the baseline sampler, scheduler, CFG, Mu, Std, Alpha, sigma mode and strength. They do not reset seed, denoise, noise or reference controls. Explicit widget/API values always determine execution; presets are not backend overrides. The legacy Quality 20 preset has been retired; 20 steps remain available manually.
+Presets apply the baseline sampler, scheduler, CFG, Mu, Std, Alpha, sigma mode and strength. They do not reset seed, denoise or noise. Explicit widget/API values always determine execution; presets are not backend overrides. The legacy Quality 20 preset has been retired; 20 steps remain available manually.
 
 ## Smart Sigma Profiles
 
@@ -132,28 +132,12 @@ The four profiles interpolate in original step-index space after internal denois
 
 The Ideogram scheduler adapts its effective shift to the output area: `effective_mu = mu + alpha * ln(width * height / 512^2)`. At fixed resolution, Mu and Alpha are related. Start with native parameters before experimenting.
 
-## Reference Scheduling (Experimental)
-
-This control is independent of sigma remapping. Native is recommended for normal use. The other profiles use a scoped attention override on a cloned model and apply a logit bias to the reference key columns, without changing model weights or reference latents. All references share one factor.
-
-| Reference mode | Behavior |
-|---|---|
-| Native | Original attention path. |
-| Attention Baseline | PyTorch SDPA without bias; diagnostic comparison. |
-| Constant | Uniform reference attenuation throughout sampling. |
-| Early Focus | Native reference weight early, increasing attenuation toward the end. |
-| Late Focus | Early attenuation, returning to native reference weight late. |
-| Balanced | Attenuates early and late, preserves native weighting in the middle. |
-
-Try Early Focus at 0.50 for a conservative alternative, or Balanced at 0.25–0.50 for pose/composition variation. Higher `reference_strength` means greater attenuation, not stronger reference influence. At strength zero the active profiles bypass the override. Active reference scheduling requires CFG 1 and the native reference-capable Ideogram 4.6 transformer. It bypasses when no references are present and may conflict with other attention overrides. The SDPA path can change numerical output, speed and VRAM use. Runtime costs were not measured systematically. No per-image reference balancing is provided.
-
 ## Experiment Notes
 
 - Stage Weighted was a useful conservative alternative to Native; Smooth Warp produced more visible composition changes in the tested examples.
-- Composition Focus was a promising pose-transfer option. Combining it with Balanced reference attention was not consistently beneficial.
 - Typography Focus produced attractive layouts, but did not consistently improve exact lettering.
 - Euler and Euler Ancestral were preferred in several first-pass comparisons; 8 steps were often usable and 16 did not consistently improve results.
-- In the final 24 second-pass runs, Native and Adaptive Refinement were visually very close at matched step counts. Mean absolute RGB differences ranged from 0.227 to 0.690 on the 0–255 scale; this measures change, not quality. Adaptive Refinement was retired from final build. No systematic timing or VRAM benchmark was performed. The standalone first-pass image for the photography case used a different seed than the actual first pass in the second-pass runs; comparisons within the latter remain matched. No separately exported pre-sampling upscale was available for isolating the upscaler's contribution.
+- In the final 24 second-pass runs, Native and Adaptive Refinement were visually very close at matched step counts. Mean absolute RGB differences ranged from 0.227 to 0.690 on the 0–255 scale; this measures change, not quality. Adaptive Refinement was retired from v1.0. No systematic timing or VRAM benchmark was performed. The standalone first-pass image for the photography case used a different seed than the actual first pass in the second-pass runs; comparisons within the latter remain matched. No separately exported pre-sampling upscale was available for isolating the upscaler's contribution.
 
 ## Sources
 

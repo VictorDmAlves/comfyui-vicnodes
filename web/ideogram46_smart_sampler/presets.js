@@ -5,6 +5,7 @@ const BASE = {cfg: 1, sampler_name: "euler", scheduler: "ideogram_4.6", mu: 1.25
 const PRESETS = {"Native 12": 12, "Fast 8": 8, "Extended 16": 16};
 // Legacy LiteGraph widgets are serialized positionally. Remove the retired
 // debug slot before the frontend restores values, without shifting mode/strength.
+// Drop the two retired reference widgets only for recognized legacy layouts.
 function migrateLegacyWidgets(info) {
     if (!Array.isArray(info?.widgets_values)) return info;
     const values = [...info.widgets_values];
@@ -14,6 +15,14 @@ function migrateLegacyWidgets(info) {
     if (values[12] === "Adaptive Refinement") {
         values[12] = "Native";
         console.warn("[VicNodes] Ideogram 4.6: retired Adaptive Refinement migrated to Native.");
+    }
+    const sigmaModes = ["Native", "Stage Weighted", "Smooth Warp", "Composition Focus", "Typography Focus"];
+    const referenceModes = ["Native", "Attention Baseline", "Constant", "Early Focus", "Late Focus", "Balanced"];
+    if (values.length === 16 && sigmaModes.includes(values[12]) &&
+        typeof values[13] === "number" && referenceModes.includes(values[14]) &&
+        typeof values[15] === "number") {
+        if (values[14] !== "Native") console.warn("[VicNodes] Ideogram 4.6: retired Reference Scheduling migrated to native reference attention.");
+        values.splice(14, 2);
     }
     return {...info, widgets_values: values};
 }

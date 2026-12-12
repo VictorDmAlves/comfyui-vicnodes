@@ -1,9 +1,8 @@
-"""Ideogram 4.6 Smart Sampler v1.0 - Smart schedules and optional experimental reference attention."""
+"""Ideogram 4.6 Smart Sampler v1.0 - Smart schedules and native reference conditioning."""
 import logging
 import math
 import torch
 import comfy.samplers
-from .reference_control import REFERENCE_MODES, prepare_reference_model
 
 LOG = logging.getLogger("VicNodes.Ideogram46")
 NATIVE = "ideogram_4.6"
@@ -98,7 +97,7 @@ class Ideogram46SmartSampler:
     RETURN_TYPES = ("LATENT", "LATENT", "SIGMAS")
     RETURN_NAMES = ("output", "denoised_output", "used_sigmas")
     FUNCTION = "sample"
-    DESCRIPTION = "Native Ideogram 4.6 sampling, automatic resolution, external SAMPLER/SIGMAS overrides, four Smart profiles, optional experimental reference-key attention scheduling, and effective sigma output."
+    DESCRIPTION = "Native Ideogram 4.6 sampling, automatic resolution, external SAMPLER/SIGMAS overrides, four Smart profiles, native reference conditioning, and effective sigma output."
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -119,8 +118,6 @@ class Ideogram46SmartSampler:
             "add_noise": (["enable", "disable"], {"default": "enable", "advanced": True}),
             "mode": (MODES, {"default": "Native", "tooltip": "Resampling of the internal active schedule. External SIGMAS bypass all Smart profiles."}),
             "sigma_strength": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "0 preserves the original schedule; 1 applies the full profile. Native ignores this control."}),
-            "reference_mode": (REFERENCE_MODES, {"default": "Native", "advanced": True, "tooltip": "Experimental reference-key attention profiles; independent of sigma mode. Active profiles use PyTorch SDPA. Attention Baseline uses SDPA without bias."}),
-            "reference_strength": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05, "advanced": True, "tooltip": "Attenuation depth; 0 bypasses active profiles, 1 allows reference-key factor as low as 0.05. Not an identity or image weight."}),
         }, "optional": {
             "negative": ("CONDITIONING",),
             "sampler": ("SAMPLER", {"forceInput": True}),
@@ -129,8 +126,7 @@ class Ideogram46SmartSampler:
 
     def sample(self, model, positive, latent_image, seed, preset, steps, cfg, sampler_name,
                scheduler, denoise, mu, std, alpha, add_noise, negative=None, sampler=None, sigmas=None,
-               mode="Native", sigma_strength=0.5,
-               reference_mode="Native", reference_strength=0.5):
+               mode="Native", sigma_strength=0.5):
         from comfy_extras.nodes_custom_sampler import (
             Guider_Basic, Noise_RandomNoise, Noise_EmptyNoise, SamplerCustomAdvanced,
         )
@@ -154,7 +150,6 @@ class Ideogram46SmartSampler:
         if len(sigmas) < 2:
             LOG.info("[Ideogram 4.6] No sampling steps; passing latent through.")
             return (latent_image, latent_image, used_sigmas)
-        model = prepare_reference_model(model, positive, cfg, used_sigmas, reference_mode, reference_strength)
         if math.isclose(cfg, 1.0):
             guider = Guider_Basic(model)
             guider.set_conds(positive)
