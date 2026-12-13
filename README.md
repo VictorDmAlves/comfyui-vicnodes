@@ -48,13 +48,14 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0).
 - [Unified Sampler Selector](./modules/unified_sampler_selector) (v1.0).
 - [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0.1).
+- [Ideogram 4.6 Spatial Prompt](./modules/ideogram46_spatial_prompt) (v1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.2.6
-- Updated the Ideogram 4.6 Smart Sampler.
+### 1.2.7
+- Added the Ideogram 4.6 Spatial Prompt node.
 
 ## Installation
 
