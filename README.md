@@ -22,40 +22,42 @@ Due to the limitations of my machine, I only consider updates for models that I 
 This package is used in all my [Workflows](https://github.com/VictorDmAlves/comfyui-workflows) that have a "+" symbol at the end of their name. These are Workflows I’ve been using for years, constantly adapted and always highly practical and efficient.
 
 This are the nodes created and compiled into this collection so far; to understand what each node does, consult the links below:
-- [Hybrid Sampler](./modules/hybrid_sampler) (v1.0).
-- [Keyword Wildcard Processor](./modules/keyword_wildcard_processor) (v1.0).
-- [Load Multi Image](./modules/load_multi_image) (v1.2.0).
-- [MOSS Smart Sampler](./modules/moss_smart_sampler) (v1.2.0).
-- [Ollama Bridge](./modules/ollama_bridge) (v1.0.5).
-- [Persistent Save Image](./modules/persistent_save_image) (v1.1.2).
-- [Spatial LoRA](./modules/spatial_lora) (v0.7.1).
-- [Flux Klein Text Encode](./modules/flux_klein_text_encode) (v1.0).
-- [Visual Compare](./modules/visual_compare) (v1.0).
-- [Krea2 Smart Sampler](./modules/krea2_smart_sampler) (v1.0.4).
-- [Unified Model Loader](./modules/unified_model_loader) (v1.1.1).
-- [Experiment Studio](./modules/experiment_studio) (v1.2.3).
-- [Style String Injector](./modules/style_string_injector) (v1.1.4).
-- [Latent Size Picker](./modules/latent_size_picker) (v1.0.2).
-- [VAE Encode (Resize)](./modules/vae_encode_resize) (v1.0).
-- [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0).
-- [Fast Groups Control](./modules/fast_groups_control) (v1.0.1).
-- [Video Tools](./modules/video_tools) (v1.0).
-- [Node Follow Path](./modules/node_follow_path) (v1.0).
-- [Workflow Capture](./modules/workflow_capture) (v0.2.0).
-- [Image and Text Tools](./modules/image_text_tools) (v1.0).
-- [Execution Flow](./modules/execution_flow) (v1.2.0).
-- [Smart Reroute](./modules/smart_reroute) (v1.0).
-- [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0).
-- [Unified Sampler Selector](./modules/unified_sampler_selector) (v1.0).
-- [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0.1).
-- [Ideogram 4.6 Spatial Prompt](./modules/ideogram46_spatial_prompt) (v1.0).
+
+| Name &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp; | &emsp;&emsp;&emsp; Version &emsp;&emsp;&emsp; |
+| :--- | :---: |
+| [Hybrid Sampler](./modules/hybrid_sampler) | 1.0 |
+| [Keyword Wildcard Processor](./modules/keyword_wildcard_processor) | 1.0 |
+| [Load Multi Image](./modules/load_multi_image) | 1.2.0 |
+| [MOSS Smart Sampler](./modules/moss_smart_sampler) | 1.2.0 |
+| [Ollama Bridge](./modules/ollama_bridge) | 1.0.5 |
+| [Persistent Save Image](./modules/persistent_save_image) | 1.1.2 |
+| [Spatial LoRA](./modules/spatial_lora) | 0.7.1 |
+| [Flux Klein Text Encode](./modules/flux_klein_text_encode) | 1.0 |
+| [Visual Compare](./modules/visual_compare) | 1.0 |
+| [Krea2 Smart Sampler](./modules/krea2_smart_sampler) | 1.0.4 |
+| [Unified Model Loader](./modules/unified_model_loader) | 1.1.1 |
+| [Experiment Studio](./modules/experiment_studio) | 1.2.3 |
+| [Style String Injector](./modules/style_string_injector) | 1.1.4 |
+| [Latent Size Picker](./modules/latent_size_picker) | 1.0.2 |
+| [VAE Encode (Resize)](./modules/vae_encode_resize) | 1.0 |
+| [Smart Tile Upscaler](./modules/smart_tile_upscaler) | 1.0 |
+| [Fast Groups Control](./modules/fast_groups_control) | 1.0.1 |
+| [Video Tools](./modules/video_tools) | 1.0 |
+| [Node Follow Path](./modules/node_follow_path) | 1.0 |
+| [Workflow Capture](./modules/workflow_capture) | 0.2.0 |
+| [Image and Text Tools](./modules/image_text_tools) | 1.0 |
+| [Execution Flow](./modules/execution_flow) | 1.2.0 |
+| [Smart Reroute](./modules/smart_reroute) | 1.0 |
+| [Z-Image Smart Sampler](./modules/zimage_smart_sampler) | 1.0 |
+| [Unified Sampler Selector](./modules/unified_sampler_selector) | 1.0 |
+| [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) | 1.0 |
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.2.7
-- Added the Ideogram 4.6 Spatial Prompt node.
+### 1.2.8
+- Updated Smart Rerout Channel Manager.
 
 ## Installation
 

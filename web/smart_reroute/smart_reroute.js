@@ -1,10 +1,10 @@
 import { app } from "../../../scripts/app.js";
 import { NODE_TYPE, isSmart, concrete, pairedInput, occupied, component, acceptsSource, acceptsSink, reachesUpstream, refreshTypes, compatible, componentsCompatible, linkCompatible, inputLink, outputLinks } from "./routing.mjs";
 
-import { openChannelManager } from "./channel_manager.mjs";
+import { openChannelManager } from "./channel_manager.mjs?v=1.0.1";
 
 const EXTENSION = "VicNodes.SmartReroute";
-const VERSION = "1.0";
+const VERSION = "1.0.1";
 const FALLBACK_COLOR = "#13171d";
 const LEGACY_BODY_DEFAULTS = new Set(["#000000", "#1b2027"]);
 const LEGACY_HEADER_DEFAULTS = new Set(["#000000", "#272d35", "#1b2027"]);
@@ -68,7 +68,10 @@ app.registerExtension({
             console.error(`[${EXTENSION}] LiteGraph legacy API unavailable.`);
             return;
         }
-        if (LG.registered_node_types?.[NODE_TYPE]) return;
+        if (LG.registered_node_types?.[NODE_TYPE]) {
+            console.warn(`[${EXTENSION}] v${VERSION}: ${NODE_TYPE} already registered; check for a duplicate Smart Reroute installation.`);
+            return;
+        }
         const valid = (a, b) => compatible(a, b, LG.isValidConnection?.bind(LG));
         class SmartReroute extends Base {
             static title = "Smart Reroute";
@@ -423,7 +426,7 @@ app.registerExtension({
             collapse() { return; }
             getExtraMenuOptions(_canvas, options) {
                 options.push(null,
-                    {content: "Channel Manager...", callback: () => openChannelManager(this,edit)},
+                    {content: "Channel Manager...", callback: () => openChannelManager(this,edit,VERSION)},
                     {content: "Add Channel", callback: () => edit(this, () => this.vicAddChannels(1))},
                     {content: "Add 2 Channels", callback: () => edit(this, () => this.vicAddChannels(2))},
                     {content: "Remove Empty Trailing Channels", disabled: !this.vicCanRemoveChannel(this.inputs.length-1), callback: () => edit(this, () => this.vicRemoveEmptyTail())},

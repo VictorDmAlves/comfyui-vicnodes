@@ -10,6 +10,12 @@
 
 ## Latest release
 
+### 1.0.1
+- Fixed Channel Manager positioning after frontend updates by explicitly centering the modal in the viewport.
+- Redesigned the Channel Manager with grouped appearance controls, color-coded channel rows, and compact action buttons.
+- Added responsive sizing and internal scrolling with a persistent header and footer.
+- Versioned the Channel Manager import to prevent stale cached modules and added duplicate-registration diagnostics.
+
 ### 1.0
 - Initial commit.
 
