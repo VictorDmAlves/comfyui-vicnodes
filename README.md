@@ -47,7 +47,7 @@ This are the nodes created and compiled into this collection so far; to understa
 | [Workflow Capture](./modules/workflow_capture) | 0.2.0 |
 | [Image and Text Tools](./modules/image_text_tools) | 1.0 |
 | [Execution Flow](./modules/execution_flow) | 1.2.0 |
-| [Smart Reroute](./modules/smart_reroute) | 1.0 |
+| [Smart Reroute](./modules/smart_reroute) | 1.0.1 |
 | [Z-Image Smart Sampler](./modules/zimage_smart_sampler) | 1.0 |
 | [Unified Sampler Selector](./modules/unified_sampler_selector) | 1.0 |
 | [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) | 1.0 |
@@ -56,8 +56,8 @@ Nodes with versions below 1.0 are experimental or are still in a state of develo
 
 ## Latest release
 
-### 1.2.8
-- Updated Smart Rerout Channel Manager.
+### 1.3.0
+- Updated Smart Reroute and README.
 
 ## Installation
 
