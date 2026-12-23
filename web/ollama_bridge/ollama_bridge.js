@@ -6,6 +6,7 @@ import { api } from "../../../scripts/api.js";
 const NODE_TYPE = "OllamaLocalChat";
 const DEFAULT_URL = "http://localhost:11434";
 const COMMAND_ID = "vicnodes.ollama_bridge.refresh-models";
+const CONFIGURE_PATCH_FLAG = Symbol.for("VicNodes.OllamaBridge.LegacyConfigurePatched");
 let nodeDefinition = null;
 let refreshing = false;
 
@@ -135,11 +136,17 @@ app.registerExtension({
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== NODE_TYPE) return;
         nodeDefinition = nodeData;
+        // Re-registration must not wrap configure repeatedly. This migration
+        // still runs once when loading a workflow saved with the v1.0.3 button.
+        if (Object.prototype.hasOwnProperty.call(nodeType.prototype, CONFIGURE_PATCH_FLAG)) return;
         const originalConfigure = nodeType.prototype.configure;
         if (typeof originalConfigure === "function") {
             nodeType.prototype.configure = function (info) {
                 return originalConfigure.call(this, migrateLegacyValues(info));
             };
+            Object.defineProperty(nodeType.prototype, CONFIGURE_PATCH_FLAG, {
+                value: true, configurable: true,
+            });
         }
     },
     async nodeCreated(node) {

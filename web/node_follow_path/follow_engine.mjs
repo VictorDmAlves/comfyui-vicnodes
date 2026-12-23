@@ -1,15 +1,24 @@
 /**
- * Node Follow Path v1.0 - pure geometry helpers.
+ * Node Follow Path v1.0.1 - pure geometry helpers.
  * All path distances are LiteGraph world units, never screen pixels.
  */
 export const PROPERTY_KEY = 'vic_follow_path';
 export const VERSION = 1;
 export const MODES = Object.freeze(['horizontal', 'vertical', 'both']);
 export const MAX_DISTANCE = 100000;
+export const MAX_COORDINATE = 1e9; // Reject corrupted or extreme Workflow positions.
 
 export function finite(value, fallback = 0) {
   const result = Number(value);
   return Number.isFinite(result) ? result : fallback;
+}
+
+export function safeCoordinate(value, fallback = 0) {
+  const valueNumber = Number(value);
+  if (Number.isFinite(valueNumber) && Math.abs(valueNumber) <= MAX_COORDINATE) return valueNumber;
+  const fallbackNumber = Number(fallback);
+  return Number.isFinite(fallbackNumber) && Math.abs(fallbackNumber) <= MAX_COORDINATE
+    ? fallbackNumber : 0;
 }
 
 export function clamp(value, min, max) {
@@ -21,7 +30,9 @@ export function readPosition(node) {
   if (!pos || pos.length < 2) return null;
   const x = Number(pos[0]);
   const y = Number(pos[1]);
-  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+  return Number.isFinite(x) && Number.isFinite(y)
+    && Math.abs(x) <= MAX_COORDINATE && Math.abs(y) <= MAX_COORDINATE
+    ? [x, y] : null;
 }
 
 export function makeConfig(origin) {
@@ -29,7 +40,7 @@ export function makeConfig(origin) {
     version: VERSION,
     enabled: true,
     mode: 'horizontal',
-    origin: [...origin],
+    origin: [safeCoordinate(origin?.[0]), safeCoordinate(origin?.[1])],
     distanceX: 2000,
     distanceY: 1200,
     directionX: 1,
@@ -42,7 +53,7 @@ export function normalizeConfig(raw, fallbackOrigin) {
   const base = makeConfig(fallbackOrigin);
   if (!raw || typeof raw !== 'object') return base;
   const origin = Array.isArray(raw.origin) && raw.origin.length >= 2
-    ? [finite(raw.origin[0], base.origin[0]), finite(raw.origin[1], base.origin[1])]
+    ? [safeCoordinate(raw.origin[0], base.origin[0]), safeCoordinate(raw.origin[1], base.origin[1])]
     : base.origin;
   return {
     version: VERSION,
@@ -127,7 +138,9 @@ export function graphToScreen(world, ds) {
   if (scale <= 0) return null;
   const offset = ds?.offset;
   if (!offset) return null;
-  return [(world[0] + offset[0]) * scale, (world[1] + offset[1]) * scale];
+  const point = [(Number(world[0]) + Number(offset[0])) * scale,
+    (Number(world[1]) + Number(offset[1])) * scale];
+  return point.every(Number.isFinite) ? point : null;
 }
 
 export function screenToGraph(screen, ds) {
@@ -135,7 +148,10 @@ export function screenToGraph(screen, ds) {
   if (scale <= 0) return null;
   const offset = ds?.offset;
   if (!offset) return null;
-  return [screen[0] / scale - offset[0], screen[1] / scale - offset[1]];
+  const point = [Number(screen[0]) / scale - Number(offset[0]),
+    Number(screen[1]) / scale - Number(offset[1])];
+  return point.every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORDINATE)
+    ? point : null;
 }
 
 // Both Axes is a pair of finite perpendicular SEGMENTS meeting at origin,

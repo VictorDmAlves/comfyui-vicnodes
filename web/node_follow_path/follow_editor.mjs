@@ -1,6 +1,6 @@
-import { getConfig, setConfig, restoreOriginal } from './follow_position.mjs';
-import { makeConfig, normalizeConfig, readPosition, MAX_DISTANCE } from './follow_engine.mjs';
-import { refreshCamera } from './follow_camera.mjs';
+import { getConfig, setConfig, setFollowEnabled, restoreOriginal } from './follow_position.mjs?v=1.0.1-hotfix.1';
+import { makeConfig, normalizeConfig, readPosition, MAX_DISTANCE } from './follow_engine.mjs?v=1.0.1-hotfix.1';
+import { refreshCamera } from './follow_camera.mjs?v=1.0.1-hotfix.1';
 
 let currentDialog = null;
 
@@ -50,7 +50,7 @@ export function openEditor(node) {
   dialog.setAttribute('aria-modal', 'true');
   dialog.setAttribute('aria-label', 'Node Follow Path settings');
   const title = el('div', 'vfp-title-row');
-  title.append(el('h2', null, 'Node Follow Path'), el('span', 'vfp-version', 'v1.0'));
+  title.append(el('h2', null, 'Node Follow Path'), el('span', 'vfp-version', 'v1.0.1'));
   dialog.append(title);
   dialog.append(el('p', 'vfp-subtitle', node.title || node.type || 'Selected node'));
 
@@ -127,8 +127,16 @@ export function openEditor(node) {
       directionY: Number(directionY.value),
       showPath: showPath.checked,
     }, cfg.origin);
-    setConfig(node, next);
-    if (!next.enabled) restoreOriginal(node, false);
+    // A simple enable/disable is a pause/resume, without an origin reset.
+    // Changing geometry keeps the original Apply behavior (reanchor to origin).
+    const geometryChanged = ['mode', 'distanceX', 'distanceY', 'directionX', 'directionY']
+      .some((key) => next[key] !== cfg[key]);
+    if (!geometryChanged && getConfig(node)) {
+      node.properties.vic_follow_path = { ...getConfig(node), showPath: next.showPath };
+      setFollowEnabled(node, next.enabled);
+    } else {
+      setConfig(node, next);
+    }
     node.graph?.change?.();
     refreshCamera();
     closeDialog();

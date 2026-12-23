@@ -203,7 +203,7 @@ export function buildPlan(apiPrompt,captureId,axes,mode,seedText,maxRuns=MAX_RUN
     }
     let seed=fixedSeed;
     const settings=[];
-    const selections={};
+    const selections=Object.create(null);
     for(const group of prepared) {
       const value=rootValues.get(group.candidate.key);
       if(group.candidate.key===SEED_AXIS_KEY) seed=requireValidSeed(value);
@@ -224,7 +224,11 @@ export function buildPlan(apiPrompt,captureId,axes,mode,seedText,maxRuns=MAX_RUN
         if(!selected?.explicit) {
           return [{...branch,selections:{...branch.selections,[axis.id]:{explicit:false}}}];
         }
-        const rule=axis.linkedValues?.[choicePathKey(lookupParent,selected)];
+        const ruleKey=choicePathKey(lookupParent,selected);
+        // Use only own keys: raw parent labels such as '__proto__' must not
+        // inherit or modify Object.prototype. This also supports old JSON rules.
+        const rules=axis.linkedValues;
+        const rule=rules && Object.hasOwn(rules,ruleKey) ? rules[ruleKey] : null;
         if(!rule||rule.mode==='keep') {
           return [{...branch,selections:{...branch.selections,[axis.id]:{explicit:false}}}];
         }

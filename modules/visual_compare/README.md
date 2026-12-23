@@ -12,10 +12,20 @@
 
 ## Latest release
 
+### 1.0.1
+- Added conservative cleanup of Visual Compare temporary PNG previews older than 72 hours, preserving recent previews and files from other custom nodes.
+- Added per-frame and combined pixel limits to help prevent excessive memory and disk usage.
+- Improved validation of saved Region Focus coordinates, safely resetting invalid selections.
+- Improved handling of incomplete preview data to prevent stale images or cached results from being displayed.
+- Validated high-resolution PNG exports, including 4K images, batch comparison sheets, Difference heatmaps, and Region Focus.
+- Preserved existing node identifiers, inputs, settings, interface behavior, and Workflow compatibility.
+
 ### 1.0
 - Initial commit.
 
 ## Features
+
+![Visual Compare Exampler](images/example.gif)
 
 | Feature | Description |
 | --- | --- |
@@ -89,8 +99,10 @@ Each comparison occupies one labeled row with A and B panels, plus optional diff
 
 - **Classic interface:** designed for LiteGraph; Nodes 2.0 is not supported.
 - **Temporary previews:** images are exposed through ComfyUI's temporary directory. Queue the Workflow again to restore previews after a restart or reload.
+- **Temporary storage:** Each successful execution creates a new set of PNG previews in ComfyUI's temporary directory. These files remain subject to ComfyUI's temporary-file management and may accumulate during long sessions.
 - **Independent batches:** A and B may have different counts or resolutions. Switching indices and export pages does not rerun sampling.
 - **Difference analysis:** compares absolute RGB pixel differences, not semantic similarity. Alignment, framing, and lighting changes can affect the heatmap. A is the reference coordinate space.
+- **Preview precision:** Input IMAGE tensors are converted to 8-bit RGB/RGBA PNG previews. Comparison exports use these previews rather than the original floating-point tensors. The Smart Magnifier also operates on the prepared preview, which is limited to 1600 pixels on its longest side.
 - **Performance:** heatmap previews use a longest-side limit of 1600 pixels. Large PNG sheets may be downscaled to respect browser canvas limits. The viewer does not run additional inference.
 - **Input support:** RGBA images are accepted; difference calculations use RGB channels. NumPy and Pillow are supplied by ComfyUI, with no additional frontend package required.
 - **Workflow persistence:** UI settings, including selected regions, are saved as node properties, but temporary preview images are not embedded in the Workflow.

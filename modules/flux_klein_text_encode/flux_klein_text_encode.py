@@ -138,8 +138,16 @@ class FluxKleinTextEncode(io.ComfyNode):
             try:
                 reference_latents.append(vae.encode(image))
             except Exception as exc:
+                # Keep the original traceback while providing a useful per-socket
+                # hint. Avoid importing torch just to recognize CUDA OOM errors.
+                out_of_memory = isinstance(exc, MemoryError) or "out of memory" in str(exc).lower()
+                hint = (
+                    "Reduce reference image resolution or batch size, or free GPU memory."
+                    if out_of_memory
+                    else "Check the connected IMAGE and VAE; see the original error for details."
+                )
                 raise RuntimeError(
-                    f"Text Encode Flux Klein: VAE encoding failed for {name}."
+                    f"Text Encode Flux Klein: VAE encoding failed for {name}. {hint}"
                 ) from exc
 
         if reference_latents:

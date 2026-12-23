@@ -33,9 +33,24 @@ class VicIdeogram46SpatialPrompt:
                 from PIL import Image
                 from pathlib import Path
                 # Only the first frame; no conditioning or model changes.
-                tensor = reference_image[0].detach().cpu().float().clamp(0,1)
-                image = Image.fromarray((tensor.numpy()*255).round().astype(np.uint8))
-                image.thumbnail((1024,1024))
+                tensor = reference_image[0].detach()
+                # Downsample before the device-to-CPU transfer to avoid creating
+                # a full-resolution float32 copy of large reference images.
+                if tensor.ndim != 3 or tensor.shape[-1] not in (1, 3, 4):
+                    raise ValueError('Reference preview expects an HWC image with 1, 3, or 4 channels')
+                height, width = tensor.shape[:2]
+                if max(height, width) > 1024:
+                    import torch.nn.functional as F
+                    scale = 1024 / max(height, width)
+                    size = (max(1, round(height * scale)), max(1, round(width * scale)))
+                    tensor = F.interpolate(
+                        tensor.permute(2, 0, 1).unsqueeze(0).float(),
+                        size=size, mode='area'
+                    ).squeeze(0).permute(1, 2, 0)
+                tensor = tensor.cpu().float().clamp(0, 1)
+                array = (tensor.numpy() * 255).round().astype(np.uint8)
+                image = Image.fromarray(array[..., 0] if array.shape[-1] == 1 else array)
+                image.thumbnail((1024, 1024))
                 name = f'vic_spatial_{uuid.uuid4().hex}.jpg'
                 image.convert('RGB').save(Path(folder_paths.get_temp_directory())/name,quality=85)
                 ui['spatial_reference'] = [{'filename':name,'subfolder':'','type':'temp'}]

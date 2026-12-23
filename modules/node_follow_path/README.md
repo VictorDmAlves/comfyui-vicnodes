@@ -14,6 +14,17 @@
 
 ## Latest release
 
+### 1.0.1
+- Fixed duplicated nodes inheriting the original node's saved path origin.
+- Preserved path origins and tracking positions during Workflow tab switching and node reconstruction.
+- Fixed saved-origin serialization for nodes without an existing onSerialize callback.
+- Improved error isolation so a failing custom node does not interrupt the tracking of other nodes.
+- Disable now pauses the node at its current position, while Restore Original Position remains the dedicated reset command.
+- Improved runtime snapshot cleanup with a grace period for Undo/Redo and node reconstruction.
+- Reduced unnecessary position updates when the canvas is idle.
+- Optimized SVG path rendering to avoid rebuilding unchanged previews.
+- Added defensive validation for invalid or extreme Workflow coordinates.
+
 ### 1.0
 - Initial commit.
 

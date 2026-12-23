@@ -10,11 +10,17 @@
 
 This node builds the native Ideogram 4.6 TXT2IMG JSON caption. Arrange objects and literal text on a canvas, describe each element, and connect the resulting STRING to the model's text encoder. No model patches, regional LoRAs, masks, or additional model dependencies are required.
 
-This node can also be used for Image Edit (single image) and IMG2IMG.
+The generated prompt is always a **TXT2IMG caption**. It may also be connected to Image Edit (single image) or IMG2IMG Workflows as text conditioning, but it does **not** produce Ideogram's native reference-editing **Instruction Caption** or apply image editing on its own. Editing behavior depends on the receiving model and Workflow.
 
 For now, and due to the lack of successful generations with multiple references (and the lack of examples from the company that made Ideogram 4.6), this node does not include Image Edit with multiple images.
 
 ## Latest release
+
+### 1.0.1
+- Improved reference-image preview memory efficiency by resizing before transferring large images to the CPU.
+- Added defensive handling for malformed saved editor state, preventing preview crashes without silently overwriting Workflow data.
+- Clarified the distinction between native TXT2IMG captions and reference-editing Instruction Captions.
+- Maintained existing node identifiers, inputs, outputs, JSON schema and editor behavior.
 
 ### 1.0
 - Initial commit.
@@ -50,6 +56,7 @@ Output: `prompt` (STRING), compact UTF-8 JSON.
 - There is no fixed region count. Model token budget and spatial adherence still limit practical composition complexity. Overlap and list order are allowed. The top item is drawn in front in the editor and node preview; JSON preserves the list sequence from top to bottom.
 - In user testing, an explicit instruction in a Text element's Description successfully placed a headline in front of a portrait where changing JSON order and the global prompt did not. For example, describe a flat graphic overlay in front of the photographic subject, with every letter fully visible and unobstructed. Keep the actual headline in Text content. This is semantic guidance, not a guaranteed occlusion control.
 - Linked dimensions are read from common upstream widgets where possible. Computed values become available after execution. The backend does not resize the generation or silently modify dimensions.
+- If a saved `editor_state` is malformed, the node preview displays a warning and the editor opens a fresh draft. The stored Workflow value is not changed unless you press Apply.
 
 ## Sources
 

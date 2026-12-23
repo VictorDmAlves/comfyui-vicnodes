@@ -8,6 +8,9 @@ const TYPES = new Set(["VicVideoDuration", "VicVideoLoad", "VicVideoCombine", "V
 // change, so keep only lightweight, serializable file metadata in properties.
 // The actual video always remains on disk, never inside the workflow JSON.
 const LAST_PREVIEW_PROPERTY = "vicvideo_last_preview";
+// Use the official extension hook where present, preserving the older menu
+// prototype for existing ComfyUI installations that do not expose it.
+const MODERN_NODE_MENU = typeof app.collectNodeMenuItems === "function";
 
 function videoOutput(message) {
     const output = message?.output || message;
@@ -181,16 +184,24 @@ function valueOf(node, name, fallback) {
     return node.widgets?.find((widget) => widget.name === name)?.value ?? fallback;
 }
 
+function pythonRound(value) {
+    // Match Python's round() (nearest, ties to even), not Math.round() (ties up).
+    const lower = Math.floor(value);
+    return value - lower === 0.5 ? (lower % 2 === 0 ? lower : lower + 1) : Math.round(value);
+}
+
 function countFrames(seconds, fps, rule, rounding) {
     const target = seconds * fps;
     if (!Number.isFinite(target) || seconds <= 0 || fps <= 0) return 0;
     if (rule === "Any frame count") {
-        const fn = rounding === "At least" ? Math.ceil : rounding === "At most" ? Math.floor : Math.round;
-        return Math.max(1, fn(target));
+        const count = rounding === "At least" ? Math.ceil(target - 1e-8)
+            : rounding === "At most" ? Math.floor(target + 1e-8)
+            : pythonRound(target);
+        return Math.max(1, count);
     }
     const offset = (target - 1) / 4;
     const k = rounding === "At least" ? Math.ceil(offset - 1e-8)
-        : rounding === "At most" ? Math.floor(offset + 1e-8) : Math.round(offset);
+        : rounding === "At most" ? Math.floor(offset + 1e-8) : Math.floor(offset + 0.5);
     return 4 * Math.max(0, k) + 1;
 }
 
@@ -440,7 +451,7 @@ app.registerExtension({
             return result;
         };
 
-        if (nodeData.name === "VicVideoCombine" || nodeData.name === "VicVideoStitch") {
+        if (!MODERN_NODE_MENU && (nodeData.name === "VicVideoCombine" || nodeData.name === "VicVideoStitch")) {
             nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
                 const result = originalGetExtraMenuOptions?.apply(this, arguments);
                 const item = this._vicPreview?.lastItem;
@@ -450,6 +461,14 @@ app.registerExtension({
                 return result;
             };
         }
+    },
+    getNodeMenuItems(node) {
+        if (!MODERN_NODE_MENU || !node || !["VicVideoCombine", "VicVideoStitch"]
+            .includes(node.comfyClass || node.type)) return [];
+        const item = node._vicPreview?.lastItem;
+        return item?.filename
+            ? [{ content: "Download Video", callback: () => triggerDownload(item) }]
+            : [];
     },
     // The ComfyUI frontend invokes this when outputs are restored from queue
     // history or workflow tabs. Unlike `onExecuted`, it does not require a new

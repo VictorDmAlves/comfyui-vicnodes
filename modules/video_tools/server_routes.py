@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from pathlib import Path
+import asyncio
+import os
 import re
+import shutil
 import uuid
+from urllib.parse import quote
 
 from aiohttp import web
 import folder_paths
 
-from .video_core import VIDEO_EXTENSIONS, safe_prefix, secure_file
+from .video_core import VIDEO_EXTENSIONS, safe_prefix, ffprobe_path
 
 
 def locate_media(location, filename, subfolder=""):
@@ -52,7 +56,7 @@ def register_routes():
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
         # Makes browser's own "Save video as" choose the actual filename.
-        response.headers["Content-Disposition"] = f'inline; filename="{path.name}"'
+        response.headers["Content-Disposition"] = f"inline; filename*=UTF-8''{quote(path.name, safe='')}"
         return response
 
     @routes.get("/vicvideo/download")
@@ -65,7 +69,7 @@ def register_routes():
             raise web.HTTPNotFound(text="Video not found")
         response = web.FileResponse(path)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Disposition"] = f'attachment; filename="{path.name}"'
+        response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(path.name, safe='')}"
         return response
 
     @routes.post("/vicvideo/upload")
@@ -75,19 +79,32 @@ def register_routes():
         if part is None or part.name != "video":
             raise web.HTTPBadRequest(text="Expected a video upload")
         filename = Path((part.filename or "").replace("\\", "/")).name
-        if Path(filename).suffix.lower() not in VIDEO_EXTENSIONS:
+        suffix = Path(filename).suffix.lower()
+        if suffix not in VIDEO_EXTENSIONS:
             raise web.HTTPBadRequest(text="Unsupported video extension")
         destination = Path(folder_paths.get_input_directory())
         destination.mkdir(exist_ok=True, parents=True)
-        safe_name = safe_prefix(Path(filename).stem) + Path(filename).suffix.lower()
-        path = destination / safe_name
-        if path.exists():
-            path = destination / (safe_prefix(Path(filename).stem) + "_" + uuid.uuid4().hex[:8] + Path(filename).suffix.lower())
+        clean_stem = safe_prefix(Path(filename).stem)
+        try:
+            upload_mb = int(os.getenv("VICVIDEO_MAX_UPLOAD_MB", "3072"))
+            quota_mb = int(os.getenv("VICVIDEO_MAX_UPLOAD_TOTAL_MB", "0"))
+            if upload_mb <= 0 or quota_mb < 0:
+                raise ValueError()
+        except ValueError:
+            raise web.HTTPInternalServerError(text="Invalid VicVideo upload limit configuration")
+        limit = upload_mb * 1024 * 1024
+        quota_bytes = quota_mb * 1024 * 1024
+        existing_bytes = 0
+        if quota_bytes:
+            try:
+                existing_bytes = sum(item.stat().st_size for item in destination.iterdir()
+                                     if item.is_file() and item.suffix.lower() in VIDEO_EXTENSIONS)
+            except OSError:
+                raise web.HTTPServiceUnavailable(text="Cannot inspect video upload storage")
         temporary = destination / (".upload_" + uuid.uuid4().hex)
         total = 0
-        limit = 3 * 1024 * 1024 * 1024
         try:
-            with temporary.open("wb") as stream:
+            with temporary.open("xb") as stream:
                 while True:
                     chunk = await part.read_chunk(size=2**20)
                     if not chunk:
@@ -95,10 +112,47 @@ def register_routes():
                     total += len(chunk)
                     if total > limit:
                         raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=total)
+                    if quota_bytes and existing_bytes + total > quota_bytes:
+                        raise web.HTTPInsufficientStorage(text="Video upload storage quota exceeded")
                     stream.write(chunk)
             if total == 0:
                 raise web.HTTPBadRequest(text="Empty video upload")
-            temporary.replace(path)
+            # Validate the actual video stream, not just the user-controlled suffix.
+            # Async process prevents blocking ComfyUI's aiohttp event loop.
+            proc = await asyncio.create_subprocess_exec(
+                ffprobe_path(), "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(temporary),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                output, errors = await asyncio.wait_for(proc.communicate(), timeout=90)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.communicate()
+                raise web.HTTPBadRequest(text="Video validation exceeded 90 seconds")
+            if proc.returncode != 0 or b"video" not in output.splitlines():
+                raise web.HTTPBadRequest(text="Uploaded file is not a decodable video")
+            # Atomic no-clobber publish, including simultaneous uploads of the
+            # same filename. Both paths live on the same ComfyUI filesystem.
+            for index in range(1000):
+                name = clean_stem + (f"_{uuid.uuid4().hex[:8]}" if index else "") + suffix
+                path = destination / name
+                try:
+                    os.link(temporary, path)
+                    break
+                except FileExistsError:
+                    continue
+                except OSError:
+                    try:
+                        with path.open("xb") as target, temporary.open("rb") as source:
+                            shutil.copyfileobj(source, target, length=2**20)
+                        break
+                    except FileExistsError:
+                        continue
+                    except Exception:
+                        path.unlink(missing_ok=True)
+                        raise
+            else:
+                raise web.HTTPServiceUnavailable(text="Unable to reserve a video upload filename")
         finally:
             temporary.unlink(missing_ok=True)
         return web.json_response({"name": path.name, "size": total})

@@ -16,7 +16,7 @@ function commitWidgetValue(node, widget, value) {
     }
 
     widget.callback?.(value, app.canvas, node);
-    app.graph?.setDirtyCanvas?.(true, true);
+    node.graph?.setDirtyCanvas?.(true, true);
 }
 
 function appendWildcardToken(node, token) {
@@ -115,7 +115,7 @@ app.registerExtension({
                 this.widgets_values[index] = text;
             }
 
-            app.graph?.setDirtyCanvas?.(true, true);
+            this.graph?.setDirtyCanvas?.(true, true);
         };
     },
 

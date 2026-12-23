@@ -12,11 +12,21 @@ Fast Groups Control brings two visual group controllers to **VicNodes**. Enable,
 
 ## Latest release
 
+### 1.0.2
+- Hardened title regex filters against expensive patterns while preserving common safe expressions and literal search.
+- Fixed group preference reconciliation so a different native group ID cannot inherit another group's saved settings.
+- Fixed Group Manager cleanup when switching controller instances or removing a controller.
+- Reduced repeated group membership calculations and limited background refreshes to the active Workflow tab.
+- Grouped Bypass, Mute, and bulk actions into single Undo/Redo transactions when supported by the active ComfyUI canvas.
+- Improved group discovery through the current frontend graph accessors, including instantiated nested subgraphs.
+- Made the optional VicNodes startup-log patch use atomic file replacement while retaining its backup and repeat-run safeguards.
+- Preserved both node IDs, their UI layout, Bypass/Mute behavior, and existing properties.fgc settings.
+
 ### 1.0.1
 - Fixed the ComfyUI menu category: the two nodes now appear in VicNodes > Fast Groups Control, rather than __frontend_only__.
 - Added explicit frontend-module metadata for the VicNodes startup log (through an optional, minimal root-loader patch).
 - Kept the node type IDs unchanged for compatibility with existing Workflows.
-- Did not change Bypass, Mute, Group Manager, presets, configuration storage, or execution logic.
+- Preserved all existing Bypass, Mute, Group Manager, configuration persistence, and execution behavior.
 
 ## Nodes
 
@@ -48,6 +58,8 @@ These are frontend-only, virtual nodes: they have no connection ports and do not
 | **Bulk Actions** | Enable All, Bypass/Mute All, and Invert for visible, unlocked groups. |
 | **Filters** | Match groups by title (including regular expressions) or color, independently of their visibility preferences. |
 | **Navigation** | Optionally show arrows that focus the corresponding group on the canvas. |
+| **Show All** | Make all groups visible and clear the active title and color filters without changing node modes. |
+| **Reset Panel Settings** | Restore the controller's visibility, labels, ordering, locks, and filters to their defaults without changing node modes. |
 
 Additional options include compact row density, optional nested-subgraph discovery, and manual panel resizing. Each Bypasser or Muter instance has its **own** labels, ordering, filters, visibility, locks, and layout preferences.
 
@@ -60,6 +72,7 @@ Additional options include compact row density, optional nested-subgraph discove
 - **Preferences are saved with the Workflow.** Controller options are stored in `properties.fgc`; ComfyUI serializes the actual node modes. Manually adjusted panel dimensions are retained.
 - **Group identity can change.** Native group IDs are used when present; otherwise the controller relies on the title and approximate position. Renaming and moving an ID-less group substantially at the same time may require updating that group's saved preferences.
 - **Subgraphs require context.** Nested-group discovery is optional; open the corresponding subgraph to navigate to groups inside it.
+- **Panel height:** When more groups are available than the panel can display, resize the node to show additional rows or open the Group Manager. Hidden rows remain available for control and configuration.
 
 ## Credits
 

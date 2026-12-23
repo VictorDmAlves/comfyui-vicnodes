@@ -100,25 +100,44 @@ function effectiveLabelArray(run) {
   if (Array.isArray(run?.effectiveSettings) && run.effectiveSettings.length) return [...run.effectiveSettings];
   return [...settingsFor(run).values()].map(s=>`${s.inputName}=${s.special==='disable_lora'?'OFF':s.value}`);
 }
-function axisInputName(entries,key) {
-  if(!key || key==='__seed__') return 'seed';
+/** Resolve XY exclusions by the actual node + input identity.
+ * Effective settings annotate duplicate field names as 'cfg [#9]=4'. For a
+ * unique field, the bare 'cfg=4' label remains compatible with old runs.
+ */
+function axisKeys(xKey,yKey='') {return new Set([xKey,yKey].filter(key=>key&&key!=='__seed__'));}
+function fieldInfo(entries) {
+  const byName=new Map();
   for(const entry of entries||[]) {
-    const hit=[...settingsFor(entry.run).values()].find(s=>keyOf(s)===key);
-    if(hit?.inputName) return String(hit.inputName);
+    for(const setting of [...(entry.run?.settings||[]),...(entry.run?.dependentSettings||[])]) {
+      if(!setting?.inputName) continue;
+      const name=String(setting.inputName),id=String(setting.nodeId);
+      if(!byName.has(name)) byName.set(name,new Set());
+      byName.get(name).add(id);
+    }
+    for(const label of entry.run?.effectiveSettings||[]) {
+      const match=/^(.+?) \[\#([^\]]+)\]=/.exec(label);
+      if(match) {
+        if(!byName.has(match[1])) byName.set(match[1],new Set());
+        byName.get(match[1]).add(match[2]);
+      }
+    }
   }
-  return '';
+  return byName;
 }
-function excludedNames(entries,xKey,yKey='') {
-  return new Set([axisInputName(entries,xKey), axisInputName(entries,yKey)].filter(Boolean));
-}
-function isLabelForNames(label,names) {
-  return [...names].some(name=>label===`${name}=` || label.startsWith(`${name}=`) || label.startsWith(`${name} [#`));
+function isAxisLabel(label,keys,knownIds) {
+  const parsed=/^(.+?)(?: \[\#([^\]]+)\])?=/.exec(label);
+  if(!parsed) return false;
+  const [,name,nodeId]=parsed;
+  if(nodeId!==undefined) return keys.has(`${nodeId}::${name}`);
+  // When a field has more than one node, an unqualified label is ambiguous.
+  const ids=knownIds.get(name);
+  return ids?.size===1 && keys.has(`${[...ids][0]}::${name}`);
 }
 export function xySharedSettings(entries,xKey,yKey='') {
   const all=(entries||[]).filter(Boolean);
   if(!all.length) return [];
-  const excluded=excludedNames(all,xKey,yKey);
-  const labelLists=all.map(entry=>unique(effectiveLabelArray(entry.run).filter(label=>!isLabelForNames(label,excluded))));
+  const excluded=axisKeys(xKey,yKey),knownIds=fieldInfo(all);
+  const labelLists=all.map(entry=>unique(effectiveLabelArray(entry.run).filter(label=>!isAxisLabel(label,excluded,knownIds))));
   const common=labelLists[0].filter(label=>labelLists.every(list=>list.includes(label)));
   // The seed is an effective shared setting even though it is stored outside
   // the prompt-widget parameters. Avoid repeating it in every legend entry.
@@ -130,14 +149,14 @@ export function xySharedSettings(entries,xKey,yKey='') {
 export function xyRunLegend(matrix,xKey,yKey='',selection={}) {
   const entries=[...(matrix?.entries||[])].sort((a,b)=>Number(a.run?.number||0)-Number(b.run?.number||0));
   const shared=new Set(xySharedSettings(entries,xKey,yKey));
-  const excluded=excludedNames(entries,xKey,yKey);
+  const excluded=axisKeys(xKey,yKey),knownIds=fieldInfo(entries);
   return entries.map(entry=>{
     const run=entry.run;
     const id=`R${String(run.number).padStart(3,'0')}`;
     const parts=[];
     parts.push(`X=${dimensionValue(run,xKey)}`);
     if(yKey) parts.push(`Y=${dimensionValue(run,yKey)}`);
-    const labels=effectiveLabelArray(run).filter(label=>!shared.has(label) && !isLabelForNames(label,excluded));
+    const labels=effectiveLabelArray(run).filter(label=>!shared.has(label) && !isAxisLabel(label,excluded,knownIds));
     if(!shared.has(`seed=${run.seed}`) && xKey!=='__seed__' && yKey!=='__seed__') parts.push(`seed=${run.seed}`);
     parts.push(...labels);
     const imageIndex=Math.max(0,Math.min(entry.images.length-1,Number(selection[run.number]||0)));

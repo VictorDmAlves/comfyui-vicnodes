@@ -7,6 +7,8 @@ const presets = {
     Quality: { ...reference, steps: 10 },
     Refinement: { ...reference, steps: 8, denoise: 0.30, mode: "Adaptive Refinement" },
 };
+const installed = new WeakSet();
+const hasPreset = value => Object.prototype.hasOwnProperty.call(presets, value);
 const tracked = Object.keys(presets.Balanced);
 app.registerExtension({
     name: "VicNodes.ZImageSmartSampler.Presets",
@@ -24,11 +26,13 @@ app.registerExtension({
                     values.splice(8, 0, "full_size");
                 }
                 if (values.length === 16 &&
+                    ["Bravo Reference", "Native Reference", "Adaptive Refinement", "Stage Weighted", "Smooth Warp"].includes(values[9]) &&
+                    typeof values[15] === "boolean" &&
                     ["256px", "512px", "full_size"].includes(values[8])) {
                     values.push("off");
                 }
                 if (values.length !== old.length) {
-                    info.widgets_values = values;
+                    info = { ...info, widgets_values: values };
                     if (this.widgets?.length === values.length) {
                         this.widgets.forEach((w, i) => { w.value = values[i]; });
                     }
@@ -42,12 +46,13 @@ app.registerExtension({
             const node = this;
             const find = name => node.widgets?.find(w => w.name === name);
             const preset = find("preset");
-            if (!preset) return ret;
+            if (!preset || installed.has(node)) return ret;
+            installed.add(node);
             let applying = false;
             const original = preset.callback;
             preset.callback = function (value, ...rest) {
                 const result = original?.call(this, value, ...rest);
-                if (!presets[value] || applying) return result;
+                if (!hasPreset(value) || applying) return result;
                 applying = true;
                 try {
                     for (const [name, val] of Object.entries(presets[value])) {
@@ -66,7 +71,7 @@ app.registerExtension({
                 const prior = w.callback;
                 w.callback = function (value, ...rest) {
                     const result = prior?.call(this, value, ...rest);
-                    if (!applying && presets[preset.value] && value !== presets[preset.value][name]) {
+                    if (!applying && hasPreset(preset.value) && value !== presets[preset.value][name]) {
                         preset.value = "Custom";
                         node.setDirtyCanvas?.(true, true);
                     }

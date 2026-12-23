@@ -7,13 +7,19 @@
 
 </div>
 
-Style String Injector is a VicNodes module that combines an editable positive prompt with a selected style from a local text-and-image library. The gallery displays the style's reference image and the exact text to be injected before applying it.
+Style String Injector combines your positive prompt with a selected style from a local text-and-image library. Browse reference images, inspect the exact text to be injected, and choose whether the style appears before or after your prompt.
 
-Also, it has a optional `(phrase:weight)` attention control (passing a `MODEL` output), positive/negative encoders and zero-conditioning output.
-
-The Phrase feature supports **Krea2, MOSS, Qwen Image 2.1, Ideogram 4 / 4.6 and SDXL** models.
+The node also provides native positive and negative conditioning, a Zero Out output, and optional architecture-aware Phrase Weighting using `(phrase:weight)` syntax. Dedicated implementations are available for Krea 2, MOSS-Image, SDXL/Illustrious, Qwen Image 2.1, and experimental Ideogram 4 / 4.6 support.
 
 ## Latest release
+
+### 1.3.1
+- Collection of security updates made since version 1.1.4.
+- Fixed nested (phrase:weight) expressions being partially parsed instead of rejected, preventing incorrect prompt encoding.
+- Hardened the local style library by rejecting symbolic links, directory junctions, and files outside styles/.
+- Improved style-library error handling and added clear responses when the gallery cannot access its files.
+- Added strict Krea 2 CFG-row validation to prevent phrase weights from being applied to negative/unconditional branches when the sampler does not provide valid conditioning metadata.
+- Preserved all existing node identifiers, inputs, outputs, default values, style-gallery behavior, and supported Phrase Weighting architectures.
 
 ### 1.1.4
 - Ideogram 4 and Ideogram 4.6 optional per-phrase weighting with `(phrase:weight)` in the combined positive text, including selected styles and externally connected prompts.
@@ -75,7 +81,9 @@ When enabled with active annotations, the module parses flat `(phrase:weight)` e
 | `0.0`–`1.0` | Reduced attention priority. |
 | Above `1.0` | Increased attention priority. |
 
-Weights are **model-specific attention modifiers**, not guarantees of proportional visual change. Only nonnegative, finite numeric weights are supported. Nested or overlapping weights, unsupported/malformed annotations and ambiguous token alignment cause a descriptive error instead of silently ignoring the requested adjustment.
+Phrase weights are model-specific attention modifiers, not guarantees of proportional visual changes. Only finite, nonnegative numeric weights are supported.
+
+Use flat `(phrase:weight)` expressions. Nested annotations are not supported and may be parsed incorrectly in the current release. Avoid overlapping weighted phrases until the parser validation is updated. Unsupported or malformed annotations may raise an error.
 
 ### Model support
 
@@ -111,6 +119,8 @@ The filename becomes the name shown in the style selector and gallery. Supported
 Click **Select Style** to browse styles. Hover over an entry to preview its image and full injection text, then **click a style to apply it immediately**, or use **Apply Style** to apply whichever style is currently previewed. Use the search field to narrow the list, or **Refresh Styles** after adding or editing files in the styles directory. The gallery is read-only: styles are managed directly in the folder.
 
 **Note:** The style is injected only into the positive text. `Before` and `After` control its position relative to that text; the negative text and its conditioning remain independent. A missing or invalid selected style must be corrected in the styles directory before execution.
+
+**Security note:** Style files are stored locally, but the gallery exposes their text and preview images to clients with access to the ComfyUI server. Do not include credentials, private information, or other sensitive content in style files. Use regular files inside the styles directory rather than symbolic links to external locations.
 
 ## Sources
 

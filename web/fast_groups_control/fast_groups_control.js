@@ -1,5 +1,5 @@
 /**
- * Fast Groups Control v1.0.1 (VicNodes module)
+ * Fast Groups Control v1.0.2 (VicNodes module)
  * Two client-only LiteGraph nodes for independent Bypass and Mute control.
  * No rgthree dependency and no Python execution.
  */
@@ -7,9 +7,9 @@ import { app } from "../../../scripts/app.js";
 import {
   CONTROL_TYPES, MODE_BYPASS, MODE_MUTE, migrateLegacyWorkflowNodes,
   settings, reconcileGroups, sortGroups, passesFilters, groupState,
-  changeGroup, notifyChange, bulkChange, lockedMembers,
+  changeGroup, notifyChange, bulkChange, lockedMembers, withHistory,
 } from "./groups_core.js";
-import { openGroupManager } from "./groups_manager.js";
+import { openGroupManager, closeGroupManager } from "./groups_manager.js";
 
 const EXTENSION_NAME = "FastGroupsControl.Core";
 const TITLE_BYPASS = "Fast Groups Control - Bypasser";
@@ -19,9 +19,14 @@ let pollTimer = null;
 
 function updateAll() {
   if (document.hidden || app?.configuringGraph) return;
+  // Each Workflow tab owns a different root graph. Refresh only the active
+  // Workflow; inactive panels retain their saved settings untouched.
+  const graph = app?.rootGraph || app?.graph;
+  const activeRoot = graph?.rootGraph || graph;
   for (const node of [...liveControllers]) {
     try {
-      if (node.graph) node.fgcRefresh();
+      const root = node.graph?.rootGraph || node.graph;
+      if (root && (!activeRoot || root === activeRoot)) node.fgcRefresh();
     } catch (err) {
       console.error("[Fast Groups Control] Failed to refresh", err);
     }
@@ -116,7 +121,7 @@ function buildControllerClass(OffMode, defaultTitle) {
       // A fresh node may be added while no groups exist: update on next frame.
       requestAnimationFrame(() => this.fgcRefresh());
     }
-    onRemoved() { removeLive(this); }
+    onRemoved() { removeLive(this); closeGroupManager(this); }
     onConfigure(config) {
       this._fgcRestore = true;
       settings(this);
@@ -278,9 +283,11 @@ function buildControllerClass(OffMode, defaultTitle) {
       if (settings(this).showNav && x > this.size[0]-43) {
         navigateTo(item);
       } else if (!item.record.locked) {
-        const status = groupState(item, OffMode);
-        changeGroup(item, OffMode, status.state !== "on", new Set(), lockedMembers(this));
-        notifyChange(this);
+        withHistory(this, app?.canvas, () => {
+          const status = groupState(item, OffMode, true);
+          changeGroup(item, OffMode, status.state !== "on", new Set(), lockedMembers(this));
+          notifyChange(this);
+        });
         updateAll();
       }
       return true;
@@ -289,15 +296,19 @@ function buildControllerClass(OffMode, defaultTitle) {
       const parent = typeof super.getExtraMenuOptions === "function" ? super.getExtraMenuOptions(canvas, options) : undefined;
       options.push(null,
         { content: "⚙ Manage Groups...", callback: () => openGroupManager(this, app) },
-        { content: "Enable all visible groups", callback: () => { bulkChange(this, "enable", reconcileGroups(this)); notifyChange(this); updateAll(); } },
-        { content: OffMode === MODE_BYPASS ? "Bypass all visible groups" : "Mute all visible groups", callback: () => { bulkChange(this, "disable", reconcileGroups(this)); notifyChange(this); updateAll(); } },
-        { content: "Invert visible groups", callback: () => { bulkChange(this, "invert", reconcileGroups(this)); notifyChange(this); updateAll(); } },
+        { content: "Enable all visible groups", callback: () => { withHistory(this, app?.canvas, () => { bulkChange(this, "enable", reconcileGroups(this)); notifyChange(this); }); updateAll(); } },
+        { content: OffMode === MODE_BYPASS ? "Bypass all visible groups" : "Mute all visible groups", callback: () => { withHistory(this, app?.canvas, () => { bulkChange(this, "disable", reconcileGroups(this)); notifyChange(this); }); updateAll(); } },
+        { content: "Invert visible groups", callback: () => { withHistory(this, app?.canvas, () => { bulkChange(this, "invert", reconcileGroups(this)); notifyChange(this); }); updateAll(); } },
       );
       return parent;
     }
   }
   return Controller;
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) updateAll();
+});
 
 app.registerExtension({
   name: EXTENSION_NAME,

@@ -12,6 +12,11 @@ Persistent Save Image extends ComfyUI's native **Save Image** behavior with a ga
 
 ## Latest release
 
+### 1.1.3
+- Fixed gallery restoration when a JSON manifest contains an invalid `images` structure, preventing unexpected errors while preserving normal gallery behavior.
+- Clarified the API `gallery_id` fallback and how to keep galleries independent across Workflows.
+- Documented how to preserve custom `config.py` values when updating the module.
+
 ### 1.1.2
 - Updated Download All to download images individually, without creating ZIP files or folders.
 - Added support for browser-managed multiple downloads, including permission requests and filename conflicts.
@@ -53,6 +58,8 @@ The module's existing settings are defined in `config.py`:
 
 Edit `modules/persistent_save_image/config.py` and **restart ComfyUI** to apply changes. These settings are currently configured in Python rather than through ComfyUI Settings.
 
+Custom settings stored in `config.py` may be overwritten when replacing the entire module directory during an update. Back up any modified values before updating the module.
+
 ## How persistence works
 
 Each node maintains a `gallery_id`, saved in its Workflow data. After an execution, the backend updates a small JSON manifest referencing the PNG files already stored in ComfyUI's output directory. The Workflow stores the gallery identifier, **not** the gallery images.
@@ -70,6 +77,8 @@ This allows a saved Workflow to reopen with the current gallery contents without
 ### Multiple galleries and duplicated nodes
 
 Newly created Persistent Save Image nodes receive their own `gallery_id` and independent history. **Copying a node or duplicating a Workflow may also copy its identifier**, making the copies share one gallery. To start an independent gallery, add a fresh node from the node menu.
+
+When running Workflows through the ComfyUI API without the frontend extension, provide a unique `gallery_id` for each independent gallery. If omitted, the backend uses a fallback based on the node's `unique_id`, which may be shared by unrelated Workflows.
 
 ### Restoring a Workflow from a PNG
 
@@ -95,7 +104,7 @@ Persistent Save Image builds on ComfyUI's native Save Image behavior. Credit to 
 
 ## Sources
 
-- [ComfyUI — official repository](https://github.com/comfyanonymous/ComfyUI) — native `SaveImage` implementation, output paths, and Workflow metadata handling.
+- [ComfyUI — official repository](https://github.com/Comfy-Org/ComfyUI) — native `SaveImage` implementation, output paths, and Workflow metadata handling.
 - [ComfyUI Frontend — official repository](https://github.com/Comfy-Org/ComfyUI_frontend) — native node UI, preview grid, and image viewer integration.
 
 ## License

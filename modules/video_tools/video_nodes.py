@@ -58,7 +58,7 @@ class VicVideoLoad:
             "skip_first_frames": ("INT", {"default": 0, "min": 0, "max": 1000000, "tooltip": "Skip this many frames AFTER optional FPS resampling."}),
             "select_every_nth": ("INT", {"default": 1, "min": 1, "max": 10000, "tooltip": "Keep every Nth loaded frame. For example, 2 keeps alternate frames and halves the reported FPS."}),
             "frame_load_cap": ("INT", {"default": 0, "min": 0, "max": 100000, "tooltip": "Maximum frames to decode. 0 means no explicit frame cap; max_memory_mb still applies."}),
-            "max_memory_mb": ("INT", {"default": 2048, "min": 128, "max": 32768, "step": 128, "tooltip": "Conservative RAM budget for returned IMAGE frames in MB. Does not include every decoder or model allocation."}),
+            "max_memory_mb": ("INT", {"default": 2048, "min": 128, "max": 32768, "step": 128, "tooltip": "Approximate RAM budget for IMAGE, MASK and temporary frame buffers in MB. Other decoder and model allocations are additional."}),
         }}
 
     RETURN_TYPES = ("IMAGE", "MASK", "AUDIO", "FLOAT", "INT", "FLOAT", "STRING")
@@ -90,7 +90,7 @@ class VicVideoLoad:
             source, start_time, duration, force_fps, force_width, force_height, resize_mode,
             skip_first_frames, select_every_nth, frame_load_cap, max_memory_mb)
         masks = torch.zeros((images.shape[0], images.shape[1], images.shape[2]), dtype=torch.float32)
-        audio = decode_audio(source, audio_start, seconds, info["has_audio"])
+        audio = decode_audio(source, audio_start, seconds, info["has_audio"], max_memory_mb)
         message = (
             f"{source.name}: {info['width']}x{info['height']} at {info['fps']:.3f} FPS "
             f"(source {info['duration']:.3f}s) | loaded {images.shape[0]} frames, "
@@ -147,24 +147,37 @@ class VicVideoCombine:
             raise ValueError("Invalid Video Combine FPS.")
         folder = folder_paths.get_output_directory() if save_output else folder_paths.get_temp_directory()
         path, subfolder = output_path(folder, filename_prefix, format)
-        total, seconds = encode_images(
-            images, path, fps, encoder, format, quality_crf, pixel_format, cpu_preset,
-            pingpong=pingpong, loops=loops, save_metadata=save_metadata,
-            metadata={"prompt": prompt, "extra_pnginfo": extra_pnginfo}, audio=audio)
+        try:
+            total, seconds = encode_images(
+                images, path, fps, encoder, format, quality_crf, pixel_format, cpu_preset,
+                pingpong=pingpong, loops=loops, save_metadata=save_metadata,
+                metadata={"prompt": prompt, "extra_pnginfo": extra_pnginfo}, audio=audio)
+        except Exception:
+            path.unlink(missing_ok=True)  # Release the reserved empty filename.
+            raise
         png_name = None
         if save_first_frame:
             png_path = path.with_suffix(".png")
-            save_first_frame_png(images[0], png_path,
-                                 {"prompt": prompt, "extra_pnginfo": extra_pnginfo},
-                                 embed_metadata=save_metadata)
-            png_name = png_path.name
+            try:
+                save_first_frame_png(images[0], png_path,
+                                     {"prompt": prompt, "extra_pnginfo": extra_pnginfo},
+                                     embed_metadata=save_metadata)
+                png_name = png_path.name
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"[Vic Video Tools] Warning: video saved, first PNG failed: {exc}")
+                png_path.unlink(missing_ok=True)
         # The final timeline frame reflects pingpong playback when enabled.
         last_index = 1 if pingpong and images.shape[0] > 2 else images.shape[0] - 1
         last_frame = images[last_index:last_index+1, :, :, :3].contiguous()
         if save_last_frame:
-            save_first_frame_png(last_frame[0], path.with_name(path.stem + "_last.png"),
-                                 {"prompt": prompt, "extra_pnginfo": extra_pnginfo},
-                                 embed_metadata=save_metadata)
+            png_path = path.with_name(path.stem + "_last.png")
+            try:
+                save_first_frame_png(last_frame[0], png_path,
+                                     {"prompt": prompt, "extra_pnginfo": extra_pnginfo},
+                                     embed_metadata=save_metadata)
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"[Vic Video Tools] Warning: video saved, last PNG failed: {exc}")
+                png_path.unlink(missing_ok=True)
         print(f"[Vic Video Tools] Exported {total} frames at {fps:.3f} FPS to {path}")
         return {"ui": {"vic_video": [{"filename": path.name, "subfolder": subfolder,
                                         "type": "output" if save_output else "temp",
@@ -269,18 +282,33 @@ class VicVideoStitch:
             raise ValueError("Video Stitch requires 2-16 clips. Connect Video Combine.file_path or upload clips.")
         directory = roots["output"] if save_output else roots["temp"]
         destination, subfolder = output_path(directory, filename_prefix, format)
-        method, fps, frames, seconds = stitch_videos(paths, destination, stitch_mode,
-            audio_mode, encoder, format, quality_crf, pixel_format, cpu_preset, float(target_fps),
-            seam_mode, float(crossfade_seconds), float(duplicate_threshold))
+        # stitch_videos deletes its destination on failure (also the reserved
+        # placeholder), preserving the sequential naming contract.
+        try:
+            method, fps, frames, seconds = stitch_videos(paths, destination, stitch_mode,
+                audio_mode, encoder, format, quality_crf, pixel_format, cpu_preset, float(target_fps),
+                seam_mode, float(crossfade_seconds), float(duplicate_threshold))
+        except Exception:
+            destination.unlink(missing_ok=True)  # Release the reserved filename.
+            raise
         metadata = {"prompt": prompt, "extra_pnginfo": extra_pnginfo}
         thumbnail = None
         if save_first_frame:
             first = destination.with_suffix(".png")
-            save_video_frame_png(destination, first, last=False, metadata=metadata, embed_metadata=save_metadata)
-            thumbnail = first.name
+            try:
+                save_video_frame_png(destination, first, last=False, metadata=metadata, embed_metadata=save_metadata)
+                thumbnail = first.name
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"[Vic Video Tools] Warning: stitched video saved, first PNG failed: {exc}")
+                first.unlink(missing_ok=True)
         if save_last_frame:
-            save_video_frame_png(destination, destination.with_name(destination.stem + "_last.png"),
-                                 last=True, metadata=metadata, embed_metadata=save_metadata)
+            last = destination.with_name(destination.stem + "_last.png")
+            try:
+                save_video_frame_png(destination, last, last=True,
+                                     metadata=metadata, embed_metadata=save_metadata)
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"[Vic Video Tools] Warning: stitched video saved, last PNG failed: {exc}")
+                last.unlink(missing_ok=True)
         print(f"[Vic Video Tools] Stitched {len(paths)} clips by {method} ({seam_mode}): {destination}")
         return {"ui": {"vic_video": [{"filename": destination.name, "subfolder": subfolder,
                          "type": "output" if save_output else "temp", "thumbnail": thumbnail,

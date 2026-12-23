@@ -11,6 +11,9 @@ No content-safety filter is disabled by this code.
 
 from __future__ import annotations
 
+import threading
+import weakref
+
 import torch
 
 import comfy.patcher_extension
@@ -20,6 +23,26 @@ CONFIG_KEY = "vic_krea2_smart_adherence_config"
 # The enhanced tap profile matches the reference implementation's 12 taps.
 TAP_PROFILE = (1., 1., 1., 1., 1., 1., 1., 2.5, 5., 1.1, 4., 1.)
 TOKEN_RELATIVE_CAP = 0.75
+
+# A ModelPatcher clone shares the underlying diffusion model. Two simultaneous
+# Prompt Adherence wrappers can otherwise overwrite each other's temporary
+# forward methods and restore a stale wrapper. Keep patch/restore atomic for
+# wrappers targeting the same diffusion model (RLock supports nested calls).
+_PATCH_LOCKS_GUARD = threading.Lock()
+_PATCH_LOCKS = weakref.WeakKeyDictionary()
+_PATCH_LOCK_FALLBACK = threading.RLock()  # For non-weakrefable test/host models.
+
+
+def _model_patch_lock(diffusion_model):
+    with _PATCH_LOCKS_GUARD:
+        try:
+            lock = _PATCH_LOCKS.get(diffusion_model)
+            if lock is None:
+                lock = threading.RLock()
+                _PATCH_LOCKS[diffusion_model] = lock
+            return lock
+        except TypeError:
+            return _PATCH_LOCK_FALLBACK
 
 
 def _matches_krea2(model):
@@ -68,7 +91,7 @@ def _wrapper(executor, *args, **kwargs):
     if opts is None:
         opts = next((arg for arg in args if isinstance(arg, dict)), {})
     cfg = opts.get(CONFIG_KEY, {})
-    if not cfg.get("enabled", False) or cfg.get("_active", False):
+    if not cfg.get("enabled", False):
         return executor(*args, **kwargs)
 
     dm = executor.class_obj
@@ -80,26 +103,32 @@ def _wrapper(executor, *args, **kwargs):
     if strength <= 0 and text_scale == 1:
         return executor(*args, **kwargs)
 
-    original_fusion = dm.txtfusion.forward
-    original_mlp = dm.txtmlp.forward
+    with _model_patch_lock(dm):
+        # For a genuinely recursive wrapper on the same thread, use the active
+        # patch. Other threads wait for this lock instead of accidentally
+        # entering while another invocation has temporarily replaced forwards.
+        if cfg.get("_active", False):
+            return executor(*args, **kwargs)
+        original_fusion = dm.txtfusion.forward
+        original_mlp = dm.txtmlp.forward
 
-    def adjusted_fusion(x, mask=None, transformer_options=None):
-        return _blend_txtfusion(original_fusion, x, mask, transformer_options or {}, strength)
+        def adjusted_fusion(x, mask=None, transformer_options=None):
+            return _blend_txtfusion(original_fusion, x, mask, transformer_options or {}, strength)
 
-    def adjusted_mlp(y, *mlp_args, **mlp_kwargs):
-        return original_mlp(y, *mlp_args, **mlp_kwargs) * text_scale
+        def adjusted_mlp(y, *mlp_args, **mlp_kwargs):
+            return original_mlp(y, *mlp_args, **mlp_kwargs) * text_scale
 
-    try:
-        cfg["_active"] = True
-        if strength > 0:
-            dm.txtfusion.forward = adjusted_fusion
-        if text_scale != 1:
-            dm.txtmlp.forward = adjusted_mlp
-        return executor(*args, **kwargs)
-    finally:
-        dm.txtfusion.forward = original_fusion
-        dm.txtmlp.forward = original_mlp
-        cfg.pop("_active", None)
+        try:
+            cfg["_active"] = True
+            if strength > 0:
+                dm.txtfusion.forward = adjusted_fusion
+            if text_scale != 1:
+                dm.txtmlp.forward = adjusted_mlp
+            return executor(*args, **kwargs)
+        finally:
+            dm.txtfusion.forward = original_fusion
+            dm.txtmlp.forward = original_mlp
+            cfg.pop("_active", None)
 
 
 def attach_adherence(model, enabled: bool, strength: float, text_scale: float):

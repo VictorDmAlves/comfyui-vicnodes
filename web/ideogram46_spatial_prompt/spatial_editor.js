@@ -7,7 +7,7 @@ export function openEditor({state,dimensions,external,reference,onApply}) {
   const s=clone(state);s.elements??=[];s.style??={mode:'none'};
   let selected=-1, mode='global', snap=true, grid=true, drawMode=null, gesture=null, refUrl='', linkedRef=typeof reference==='function'?reference:()=>reference||'', lastLinked='', localOverride=false, refImage=null, opacity=.55, closed=false;
   const dialog=el('div','vic-spatial-backdrop');const panel=el('div','vic-spatial-panel');dialog.append(panel);
-  const header=el('div','vsp-header');header.append(el('strong','','Ideogram 4.6 — Spatial Editor'),el('span','vsp-muted','v1.0 Stable'));panel.append(header);
+  const header=el('div','vsp-header');header.append(el('strong','','Ideogram 4.6 — Spatial Editor'),el('span','vsp-muted','v1.0.1 Stable'));panel.append(header);
   const bar=el('div','vsp-toolbar');panel.append(bar);
   const btn=(parent,label,fn,cls='')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;parent.append(b);return b;};
   const body=el('div','vsp-body'), left=el('aside','vsp-side'), center=el('main','vsp-center'), right=el('aside','vsp-side vsp-properties');body.append(left,center,right);panel.append(body);

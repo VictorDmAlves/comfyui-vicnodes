@@ -1,5 +1,6 @@
 """Local path policy and staged file writes for Image and Text Tools."""
 import json
+import logging
 import os
 import re
 import shutil
@@ -99,7 +100,7 @@ def safe_stem(value):
 def original_stem(value):
     # Strip one known extension, including the extension supplied by the loader.
     value = safe_stem(value)
-    if Path(value).suffix.lower() in IMAGE_EXTENSIONS | {'.txt'}:
+    if Path(value).suffix.lower() in IMAGE_EXTENSIONS | {'.txt', '.md', '.caption'}:
         value = Path(value).stem
     return safe_stem(value)
 
@@ -129,7 +130,13 @@ def target(root, name):
     return resolved
 
 
+def check_root(root):
+    if allowed(root, True) != root or not root.is_dir():
+        raise PermissionError(f'Image and Text Tools: output directory changed: {root}')
+
+
 def stage(root, writer):
+    check_root(root)
     fd, name = tempfile.mkstemp(prefix='.image-tools-', suffix='.tmp', dir=root)
     os.close(fd)
     p = Path(name)
@@ -144,6 +151,7 @@ def stage(root, writer):
 def commit(paths, writers, overwrite):
     """Stage every member first, then commit; best-effort rollback on failure."""
     staged, backups, installed = [], {}, []
+    preserve = set()
     try:
         for path, writer in zip(paths, writers):
             staged.append(stage(path.parent, writer))
@@ -155,6 +163,8 @@ def commit(paths, writers, overwrite):
                 backup = stage(path.parent, lambda p: shutil.copy2(path, p))
                 backups[path] = backup
         for tmp, path in zip(staged, paths):
+            check_root(path.parent)
+            target(path.parent, path.name)
             if overwrite:
                 os.replace(tmp, path)
                 installed.append(path)
@@ -172,14 +182,28 @@ def commit(paths, writers, overwrite):
                             shutil.copyfileobj(src, out)
     except BaseException:
         for path in reversed(installed):
-            if path in backups:
-                os.replace(backups.pop(path), path)
-            else:
-                path.unlink(missing_ok=True)
+            try:
+                check_root(path.parent)
+                target(path.parent, path.name)
+                if path in backups:
+                    os.replace(backups[path], path)
+                    del backups[path]
+                else:
+                    path.unlink(missing_ok=True)
+            except Exception:
+                if path in backups:
+                    preserve.add(backups[path])
+                logging.getLogger(__name__).exception('Rollback failed for %s; recovery backup: %s', path, backups.get(path))
         raise
     finally:
         for p in staged + list(backups.values()):
-            p.unlink(missing_ok=True)
+            if p in preserve:
+                continue
+            try:
+                check_root(p.parent)
+                p.unlink(missing_ok=True)
+            except Exception:
+                logging.getLogger(__name__).exception('Temporary file retained: %s', p)
 
 
 def plan_names(root, stems, extensions, policy, protect_stems=False):

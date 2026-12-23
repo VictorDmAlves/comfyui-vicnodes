@@ -1,12 +1,12 @@
 import {app} from '../../../scripts/app.js';
-import {xyDimensions,resolveXYAxes,xyMatrix,xyCanvasLayout,extractPromptTexts,extractEffectiveParams,xySharedSettings,xyRunLegend} from './xy_plot.mjs?v=1.3.0';
-import {addPresetEffects} from './preset_dependencies.mjs?v=1.3.0';
+import {xyDimensions,resolveXYAxes,xyMatrix,xyCanvasLayout,extractPromptTexts,extractEffectiveParams,xySharedSettings,xyRunLegend} from './xy_plot.mjs?v=1.3.1';
+import {addPresetEffects} from './preset_dependencies.mjs?v=1.3.1';
 import {api} from '../../../scripts/api.js';
-import {getCandidates, getSeedTargets, buildPlan, planWithSeedStrategy, SEED_AXIS_KEY, MAX_AXES, makeRunPrompt, formatRun, getSelectedImage, prepareAxes, valuesForAxis, canDisableLora, parentValueKey, linkedParentChoices} from './core.mjs?v=1.3.0';
-import {clampExportChars, getExportLayout, percent, duration, remainingMs, flattenCompletedImages, findFrameIndex, nextCompletedFrame, clearNodeOutputPreview} from './experiment_utils.mjs?v=1.3.0';
-import {modelChange, unloadBeforeModelSwitch} from './model_cache.mjs?v=1.3.0';
+import {getCandidates, getSeedTargets, buildPlan, planWithSeedStrategy, SEED_AXIS_KEY, MAX_AXES, makeRunPrompt, formatRun, getSelectedImage, prepareAxes, valuesForAxis, canDisableLora, parentValueKey, linkedParentChoices} from './core.mjs?v=1.3.1';
+import {clampExportChars, getExportLayout, percent, duration, remainingMs, flattenCompletedImages, findFrameIndex, nextCompletedFrame, clearNodeOutputPreview} from './experiment_utils.mjs?v=1.3.1';
+import {modelChange, unloadBeforeModelSwitch} from './model_cache.mjs?v=1.3.1';
 // ComfyUI serves extension JavaScript as native ES modules; load CSS as a stylesheet.
-const styleHref = new URL('./studio.css?v=1.3.0', import.meta.url).href;
+const styleHref = new URL('./studio.css?v=1.3.1', import.meta.url).href;
 const existingStyle = document.querySelector('link[data-ves-style]');
 if (existingStyle) existingStyle.href = styleHref;
 else {
@@ -17,7 +17,7 @@ else {
 
 const PLUGIN = 'Vic.ExperimentStudio';
 // Versioned browser entry point: avoid mixing a newly deployed extension with cached older modules.
-const EXTENSION_VERSION = '1.3.0';
+const EXTENSION_VERSION = '1.3.1';
 const CAPTURE_TYPE = 'VicExperimentStudio';
 const PAGE_SIZE = 16;
 const sessions = new WeakMap();
@@ -399,7 +399,8 @@ function repairLinks(axes) {
   return repaired;
 }
 function ruleFor(axis,key) {
-  return axis.linkedValues?.[key] || {mode:'keep',values:''};
+  const values=axis.linkedValues;
+  return values && Object.hasOwn(values,key) ? values[key] : {mode:'keep',values:''};
 }
 function buildLinkedRows(ctx,axis,idx,candidate,enumOptions) {
   const parent=ctx.axes.find(a=>a.id===axis.linkedTo);
@@ -857,14 +858,36 @@ function openLightbox(ctx,runIndex,{fromBrowser=false}={}) {
   document.body.appendChild(overlay);
   paint();overlay.focus?.({preventScroll:true});
 }
+/** Query the original prompt_id. A temporary network error is not evidence
+ * that ComfyUI cancelled the run; never resubmit it automatically. */
 async function historyFor(promptId,captureId) {
-  // A submitted prompt might sit behind other user's jobs. This poll never interrupts them.
+  let consecutiveFailures=0;
   for (let attempt=0;attempt<2400;attempt++) {
     await wait(1500);
-    const response=await api.fetchApi(`/history/${encodeURIComponent(promptId)}`);
-    if (!response.ok) throw new Error(`History HTTP ${response.status}`);
-    const histories=await response.json();
-    const entry=histories[promptId];
+    let response, histories;
+    try {
+      response=await api.fetchApi(`/history/${encodeURIComponent(promptId)}`);
+    } catch (error) {
+      consecutiveFailures++;
+      if(consecutiveFailures<8) continue;
+      throw new Error(`Cannot reach ComfyUI history for prompt ${promptId}. The run may still be executing. Resume / retry will check this same prompt instead of submitting another.`);
+    }
+    if (!response.ok) {
+      if([408,429,500,502,503,504].includes(response.status)) {
+        consecutiveFailures++;
+        if(consecutiveFailures<8) continue;
+        throw new Error(`History HTTP ${response.status} for prompt ${promptId}. Execution status is unknown; Resume / retry will check the original prompt.`);
+      }
+      throw new Error(`History HTTP ${response.status} for prompt ${promptId}. The prompt will not be submitted again automatically.`);
+    }
+    try { histories=await response.json(); }
+    catch (_) {
+      consecutiveFailures++;
+      if(consecutiveFailures<8) continue;
+      throw new Error(`Invalid history response for prompt ${promptId}. Resume / retry will check this same prompt.`);
+    }
+    consecutiveFailures=0;
+    const entry=histories?.[promptId];
     if (!entry) continue;
     const status=entry.status || {};
     if (status.status_str==='error' || status.status_str==='interrupted' || status.completed===false) {
@@ -876,8 +899,9 @@ async function historyFor(promptId,captureId) {
     if (!images.length) throw new Error('The run finished but the Experiment Studio capture did not return images.');
     return images;
   }
-  throw new Error('Timed out waiting for ComfyUI history (60 minutes).');
+  throw new Error(`Timed out waiting for ComfyUI history (60 minutes) for prompt ${promptId}. Resume / retry will check this same prompt without starting another run.`);
 }
+
 function previousCompletedRun(ctx, index) {
   for(let i=index-1;i>=0;i--) if(ctx.results[i]?.status==='done') return ctx.results[i].run;
   return null;
@@ -901,15 +925,29 @@ async function submitRun(ctx,run,index) {
   // Use our own prompt_id from the beginning; fast Turbo models may emit their
   // first preview before the /prompt HTTP response reaches the browser.
   const desiredPromptId=newPromptId();ctx.activePromptId=desiredPromptId;
-  const response=await api.fetchApi('/prompt',{method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({prompt, client_id:api.clientId || globalThis.window?.name || '', prompt_id:desiredPromptId,
-      extra_data:{extra_pnginfo:{workflow:ctx.baseWorkflow},
-        ...(ctx.previewEnabled?{preview_method:'auto'}:{})}})});
+  // Record the ID before POST. If the HTTP reply is lost after the server
+  // accepted the run, Resume / retry must not submit a duplicate.
+  ctx.results[index].promptId=desiredPromptId;
+  persist(ctx);
+  let response;
+  try {
+    response=await api.fetchApi('/prompt',{method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prompt, client_id:api.clientId || globalThis.window?.name || '', prompt_id:desiredPromptId,
+        extra_data:{extra_pnginfo:{workflow:ctx.baseWorkflow},
+          ...(ctx.previewEnabled?{preview_method:'auto'}:{})}})});
+  } catch (_) {
+    throw new Error(`Queue response was lost for prompt ${desiredPromptId}. Status is unknown; Resume / retry will check the original ID without enqueuing another run.`);
+  }
   const payload=await response.json().catch(()=>({}));
-  if (!response.ok || !payload.prompt_id) {
+  if (!response.ok) {
+    // An explicit queue rejection confirms that this prompt was not accepted.
+    ctx.results[index].promptId=null;
     const detail=payload.error?.message || payload.error || `HTTP ${response.status}`;
     const nodes=Object.keys(payload.node_errors || {}).join(', ');
     throw new Error(`Queue rejected the run: ${detail}${nodes?` (nodes: ${nodes})`:''}`);
+  }
+  if (!payload.prompt_id) {
+    throw new Error(`The ComfyUI queue response was incomplete for prompt ${desiredPromptId}. Resume / retry will check that ID rather than re-enqueueing.`);
   }
   ctx.results[index].promptId=payload.prompt_id;
   ctx.activePromptId=payload.prompt_id;ctx.livePhase='Queued';
@@ -927,10 +965,19 @@ async function execute(ctx, startIndex=0) {
     ctx.liveReceiving=false;ctx.liveConfirmed=false;ctx.previewFrames=0;ctx.lastPreviewBlob=null;
     ctx.samplingStart=0;ctx.activePromptId=null;clearLivePreview(ctx);
     if (!ctx.results[i] || ctx.results[i].status!=='done') {
-      ctx.results[i]={run,status:'running',images:[],promptId:null};persist(ctx);render(ctx);
+      const existingPromptId=ctx.results[i]?.promptId || null;
+      ctx.results[i]={run,status:'running',images:[],promptId:existingPromptId};persist(ctx);render(ctx);
       try {
-        await unloadForNewModel(ctx,previousCompletedRun(ctx,i),run);
-        const images=await submitRun(ctx,run,i);
+        let images;
+        if(existingPromptId) {
+          // Network/history failure on an already-submitted job: recover its
+          // result without changing models or sending another /prompt POST.
+          ctx.activePromptId=existingPromptId;ctx.livePhase='Recovering queued run';
+          images=await historyFor(existingPromptId,ctx.captureId);
+        } else {
+          await unloadForNewModel(ctx,previousCompletedRun(ctx,i),run);
+          images=await submitRun(ctx,run,i);
+        }
         ctx.results[i]={run,status:'done',images,promptId:ctx.results[i].promptId};
         ctx.durations.push(Date.now()-ctx.runStart);ctx.livePhase='Completed';
       } catch(e) {
@@ -1118,9 +1165,16 @@ async function openStudio(node) {
       const i=Number(c.dataset.ruleMode ?? c.dataset.ruleValues ?? c.dataset.ruleEnum);
       const axis=ctx.axes[i], key=c.dataset.parentValue;
       if (axis && key!==undefined && !ctx.working) {
-        axis.linkedValues ||= {};
+        // Normalize even restored JSON objects to a null-prototype map.
+        // Assigning '__proto__' on a plain object would otherwise mutate its
+        // prototype instead of recording an actual Nested Axis choice.
+        axis.linkedValues=Object.assign(Object.create(null),axis.linkedValues||{});
         const candidate=ctx.candidates.find(x=>x.key===axis.key);
-        const rule=axis.linkedValues[key] ||= {mode:'keep',values:''};
+        let rule=Object.hasOwn(axis.linkedValues,key)?axis.linkedValues[key]:null;
+        if(!rule || typeof rule!=='object') {
+          rule={mode:'keep',values:''};
+          Object.defineProperty(axis.linkedValues,key,{value:rule,enumerable:true,writable:true,configurable:true});
+        }
         if(c.dataset.ruleMode!==undefined) {
           rule.mode=c.value;
           if(rule.mode==='value' && !rule.values) rule.values=String(candidate?.value ?? '');

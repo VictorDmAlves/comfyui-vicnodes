@@ -92,7 +92,11 @@ class GalleryStore:
 
         if not isinstance(payload, dict):
             return []
-        images = self._deduplicate(payload.get("images", []))
+        raw_images = payload.get("images", [])
+        if not isinstance(raw_images, list):
+            # Valid JSON can still contain an invalid gallery structure.
+            return []
+        images = self._deduplicate(raw_images)
         return images[-self.max_images :]
 
     def read(self, gallery_id: str) -> list[dict[str, str]]:

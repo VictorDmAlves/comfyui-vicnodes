@@ -116,6 +116,11 @@ class Krea2SmartSampler:
         if has_external_sigmas:
             if not torch.is_tensor(sigmas_opt) or sigmas_opt.ndim != 1 or sigmas_opt.numel() < 2:
                 raise TypeError("External SIGMAS must be a 1D torch.Tensor containing at least two values.")
+            # Keep user-supplied schedules unchanged, but reject NaN/Inf before
+            # they reach the native sampler. In particular, do not impose a
+            # monotonicity rule: external samplers can use custom trajectories.
+            if not bool(torch.isfinite(sigmas_opt).all()):
+                raise ValueError("External SIGMAS must contain only finite values (no NaN or Inf).")
             # No warp, sorting, casting, truncation, or cloning of external SIGMAS.
             sigmas = sigmas_opt
         else:

@@ -12,6 +12,10 @@ Load up to **5 images by default** in a single node, with separate `IMAGE` and `
 
 ## Latest release
 
+### 1.2.1
+- Fixed unintended node resizing when switching images or adding and removing slots in both variants.
+- Updated the side-by-side controls to follow the node's current width when manually resized.
+
 ### 1.2.0
 - Added Load Multi Image Encoded, a separate node with individual `IMAGE`, `MASK`, and `LATENT` outputs for each image slot.
 - Reused ComfyUI's native VAE Encode implementation with a required `vae` input, eliminating separate VAE Encode nodes in compatible Workflows.
@@ -32,6 +36,7 @@ Load up to **5 images by default** in a single node, with separate `IMAGE` and `
 | Upload and preview | Select existing files, upload multiple images, or drag image files onto the node. Preview each slot with its source resolution. |
 | Independent outputs | Each slot has numbered outputs; navigation changes the preview, **not** the connections. |
 | Mask editing | Open the native **Mask Editor** for the selected image from its right-click preview menu. Changes apply only to that slot. |
+| Image context menu | Right-click a populated image preview to open, save, or copy the original image. |
 | VAE encoding (new variant) | Connect the appropriate model VAE once; each populated slot produces a separate native `LATENT` output. |
 | Workflow persistence | Preserves selected files, active slot count, current preview, and manually adjusted node size across Workflow reloads. |
 
@@ -95,6 +100,7 @@ If no override exists, the module uses `modules/load_multi_image/config.json`, f
 - The preview displays original pixel dimensions. Drag & Drop accepts local image files, but browser-specific links and gallery objects may not be supported.
 - Image content changes are detected even if the filename does not change. Frontend appearance can vary between ComfyUI releases.
 - The built-in encode is the **regular native VAE Encode**, not tiled encoding. Its VRAM requirements and supported resolutions depend on the selected VAE and input images.
+- VAE encoding behavior: Load Multi Image Encoded processes every populated image slot when the node executes, even if some LATENT outputs are not connected. For Workflows that only require IMAGE and MASK outputs, use the standard Load Multi Image node to avoid unnecessary VAE encoding.
 
 ## Sources
 

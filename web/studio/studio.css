@@ -352,3 +352,28 @@
 #vicnodes-studio .vs-note-markdown hr { border:0;border-top:1px solid var(--vs-line);margin:.9em 0; }
 #vicnodes-studio .vs-note-markdown>:first-child { margin-top:0; }
 #vicnodes-studio .vs-note-markdown>:last-child { margin-bottom:0; }
+
+#vicnodes-studio .vs-multi-image-actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px; }
+#vicnodes-studio .vs-multi-image-actions .vs-native-action { text-align:center; }
+
+
+/* Compact member mode selector and native model refresh. */
+#vicnodes-studio .vs-member-heading { display:flex;align-items:center;gap:5px;min-width:0;list-style:none; }
+#vicnodes-studio .vs-member-heading::-webkit-details-marker { display:none; }
+#vicnodes-studio .vs-node[open]>.vs-member-heading>.vs-group-chevron { transform:rotate(45deg); }
+#vicnodes-studio .vs-member-title { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+#vicnodes-studio .vs-member-heading .vs-node-id { float:none;flex:none;margin-left:0; }
+#vicnodes-studio .vs-member-header-mode { max-width:44%; }
+#vicnodes-studio .vs-member-header-mode .vs-mode-select { min-width:76px; }
+#vicnodes-studio .vs-run-footer .vs-refresh-models { width:34px;height:32px;display:flex;align-items:center;justify-content:center;flex:none;padding:0;box-sizing:border-box; }
+#vicnodes-studio .vs-run-footer .vs-refresh-models svg { display:block;flex:none;width:16px;height:16px;pointer-events:none; }
+#vicnodes-studio .vs-run-footer .vs-refresh-models.vs-refreshing svg { animation:vs-model-refresh 1s linear infinite; }
+@keyframes vs-model-refresh { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce){#vicnodes-studio .vs-run-footer .vs-refresh-models.vs-refreshing svg{animation:none}}
+
+
+/* Native notification viewports sit inside the modal top layer while Studio is
+   open. Their own positioning, theme, message components and timers are kept. */
+#vicnodes-studio .vs-native-toast-host { z-index:2147482991!important; }
+#vicnodes-studio .vs-run-footer .vs-memory-button { width:34px;height:32px;display:flex;align-items:center;justify-content:center;flex:none;padding:0;box-sizing:border-box; }
+#vicnodes-studio .vs-run-footer .vs-memory-button svg { display:block;flex:none;width:16px;height:16px;pointer-events:none; }

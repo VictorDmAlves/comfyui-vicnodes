@@ -9,6 +9,9 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
+import time
 import uuid
 import wave
 from fractions import Fraction
@@ -72,12 +75,64 @@ def ffprobe_path():
     return candidate
 
 
+def ffmpeg_timeout():
+    """Configurable upper bound; 1 hour is not a short-clip timeout."""
+    try:
+        seconds = float(os.getenv("VICVIDEO_FFMPEG_TIMEOUT", "3600"))
+    except ValueError as exc:
+        raise ValueError("VICVIDEO_FFMPEG_TIMEOUT must be a positive number of seconds") from exc
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("VICVIDEO_FFMPEG_TIMEOUT must be a positive finite number")
+    return seconds
+
+
+def stop_process(proc):
+    """Best-effort termination that never leaves FFmpeg waiting on a pipe."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
 def run_checked(args, **kwargs):
-    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
-    if proc.returncode != 0:
-        message = proc.stderr.decode("utf-8", errors="replace")[-5000:]
-        raise RuntimeError(f"FFmpeg failed (exit {proc.returncode}):\n{message}")
-    return proc
+    """Check FFmpeg progress for ComfyUI interrupts and a configurable timeout."""
+    timeout = kwargs.pop("timeout", None)
+    limit = ffmpeg_timeout() if timeout is None else float(timeout)
+    deadline = time.monotonic() + limit
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+    try:
+        try:
+            from comfy.model_management import throw_exception_if_processing_interrupted
+        except ImportError:
+            throw_exception_if_processing_interrupted = None
+        while True:
+            if throw_exception_if_processing_interrupted is not None:
+                throw_exception_if_processing_interrupted()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(
+                    "FFmpeg processing exceeded VICVIDEO_FFMPEG_TIMEOUT. "
+                    "Increase this setting for unusually long exports."
+                )
+            try:
+                stdout, stderr = proc.communicate(timeout=min(0.5, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if proc.returncode != 0:
+            message = stderr.decode("utf-8", errors="replace")[-5000:]
+            raise RuntimeError(f"FFmpeg failed (exit {proc.returncode}):\n{message}")
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+    finally:
+        if proc.poll() is None:
+            stop_process(proc)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe:
+                pipe.close()
 
 
 def probe_video(path: str):
@@ -179,8 +234,17 @@ def output_path(directory, prefix, extension):
     # A shared sequential suffix groups the video and its PNG snapshots together.
     for sequence in range(1, 100000):
         stem = f"{name}_{sequence:05d}"
-        if not any(path_dir.glob(f"{stem}.*")):
-            return path_dir / f"{stem}.{extension}", "" if path_dir == directory else path_dir.relative_to(directory).as_posix()
+        if any(path_dir.glob(f"{stem}.*")):
+            continue
+        target = path_dir / f"{stem}.{extension}"
+        # Exclusive creation reserves the name across concurrent queue workers.
+        # Both Combine and Stitch remove the placeholder if generation fails.
+        try:
+            with target.open("xb"):
+                pass
+        except FileExistsError:
+            continue
+        return target, "" if path_dir == directory else path_dir.relative_to(directory).as_posix()
     raise RuntimeError("No free video filename could be found for this prefix.")
 
 
@@ -215,8 +279,17 @@ def extract_frames(path, start_time, duration, requested_fps, width, height, mod
     bytes_per_frame = w * h * 3
     if bytes_per_frame < 1:
         raise ValueError("Invalid video dimensions.")
-    # IMAGE tensors are float32. Bound projected resident memory, not just raw RGB.
-    max_frames_by_ram = max(1, (int(max_memory_mb) * 1024 * 1024) // (w * h * 4))
+    # Approximate peak retained memory per selected frame: uint8 frame list,
+    # the stacked uint8 array, float32 RGB IMAGE, and float32 MASK. Reserve
+    # a little additional overhead for decoder buffers and Python objects.
+    frame_peak_bytes = w * h * 24
+    budget_bytes = int(max_memory_mb) * 1024 * 1024
+    if frame_peak_bytes > budget_bytes:
+        raise ValueError(
+            f"Video Load cannot fit one {w}x{h} frame in max_memory_mb={max_memory_mb}. "
+            "Reduce resolution or increase the memory budget."
+        )
+    max_frames_by_ram = budget_bytes // frame_peak_bytes
     count_limit = min(int(cap) if cap > 0 else 100000, max_frames_by_ram)
     args = [ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-nostdin"]
     if start_time > 0:
@@ -226,36 +299,57 @@ def extract_frames(path, start_time, duration, requested_fps, width, height, mod
         args += ["-t", f"{float(duration):.6f}"]
     args += ["-map", "0:v:0", "-vf", vf, "-an", "-pix_fmt", "rgb24", "-f", "rawvideo", "-vsync", "0", "pipe:1"]
     frames = []
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=bytes_per_frame * 2)
     consumed = 0
     natural_end = False
-    try:
-        while len(frames) < count_limit:
-            raw = proc.stdout.read(bytes_per_frame)
-            if not raw:
-                natural_end = True
-                break
-            if len(raw) != bytes_per_frame:
-                raise RuntimeError("Truncated frame received from FFmpeg decoder.")
-            if consumed >= skip and (consumed - skip) % every == 0:
-                # Copy: stdout's backing buffer must not be retained by NumPy.
-                frames.append(np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 3)).copy())
-            consumed += 1
-        if not frames:
-            raise ValueError("No video frames were loaded. Check the selected time range.")
-    finally:
-        if not natural_end and proc.poll() is None:
-            proc.terminate()
-        if proc.stdout:
-            proc.stdout.close()
-            proc.stdout = None
+    expired = threading.Event()
+    # Redirect stderr to disk instead of an unread PIPE; malformed media can
+    # otherwise deadlock a producer while the consumer reads rawvideo stdout.
+    with tempfile.TemporaryFile() as error_log:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=error_log,
+                                bufsize=bytes_per_frame * 2)
+        def expire():
+            if proc.poll() is None:
+                expired.set()
+                proc.kill()
+        watchdog = threading.Timer(ffmpeg_timeout(), expire)
+        watchdog.daemon = True
+        watchdog.start()
         try:
-            _, errors = proc.communicate(timeout=6)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            _, errors = proc.communicate()
-    if natural_end and proc.returncode not in (0, None):
-        raise RuntimeError(errors.decode("utf8", errors="replace")[-2500:])
+            try:
+                from comfy.model_management import throw_exception_if_processing_interrupted
+            except ImportError:
+                throw_exception_if_processing_interrupted = None
+            while len(frames) < count_limit:
+                if throw_exception_if_processing_interrupted is not None:
+                    throw_exception_if_processing_interrupted()
+                raw = proc.stdout.read(bytes_per_frame)
+                if not raw:
+                    natural_end = True
+                    break
+                if len(raw) != bytes_per_frame:
+                    raise RuntimeError("Truncated frame received from FFmpeg decoder.")
+                if consumed >= skip and (consumed - skip) % every == 0:
+                    frames.append(np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 3)).copy())
+                consumed += 1
+            if expired.is_set():
+                raise RuntimeError("Video decoding exceeded VICVIDEO_FFMPEG_TIMEOUT.")
+            if not frames:
+                raise ValueError("No video frames were loaded. Check the selected time range.")
+        finally:
+            watchdog.cancel()
+            if not natural_end:
+                stop_process(proc)
+            if proc.stdout:
+                proc.stdout.close()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        error_log.seek(0)
+        errors = error_log.read()[-2500:]
+    if natural_end and proc.returncode != 0:
+        raise RuntimeError(errors.decode("utf8", errors="replace"))
     array = np.stack(frames)
     images = torch.from_numpy(array).to(torch.float32).div_(255.0)
     del frames, array
@@ -264,14 +358,25 @@ def extract_frames(path, start_time, duration, requested_fps, width, height, mod
     # keeps overall duration when played back at the reduced FPS.
     effective_start = float(start_time) + skip / fps
     loaded_duration = images.shape[0] / loaded_fps
-    memory_limited = cap == 0 and len(images) >= max_frames_by_ram
+    memory_limited = len(images) >= max_frames_by_ram and (cap <= 0 or cap >= max_frames_by_ram)
     return images, info, loaded_fps, loaded_duration, effective_start, memory_limited
 
 
-def decode_audio(path, start_time, duration, has_audio):
+def decode_audio(path, start_time, duration, has_audio, max_memory_mb=2048):
     sr = 44100
     if not has_audio:
         return {"waveform": torch.empty((1, 2, 0), dtype=torch.float32), "sample_rate": sr}
+    if not math.isfinite(float(duration)) or float(duration) <= 0:
+        raise ValueError("Audio duration must be a positive finite number.")
+    # subprocess stdout, NumPy conversion, and the final tensor can coexist.
+    # Enforce a separate peak budget before asking FFmpeg to decode anything.
+    audio_budget = max(32, min(256, int(max_memory_mb) // 4)) * 1024 * 1024
+    estimated_peak = math.ceil(float(duration) * sr * 2 * 4 * 3.5)
+    if estimated_peak > audio_budget:
+        raise ValueError(
+            f"Video Load audio for {duration:.1f}s exceeds its memory budget. "
+            "Trim the source video with duration/start_time or use a shorter clip."
+        )
     args = [ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-nostdin"]
     if start_time > 0:
         args += ["-ss", f"{float(start_time):.6f}"]
@@ -365,20 +470,47 @@ def encode_images(images, output_path, fps, encoder, container, crf, pix_fmt, pr
     cmd += ["-frames:v", str(total), str(temp_video)]
     proc = None
     try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        for index in indices:
-            frame = images[index, :, :, :3].detach().cpu().clamp(0, 1)
-            data = (frame.numpy() * 255.0 + 0.5).astype(np.uint8)
+        with tempfile.TemporaryFile() as error_log:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                    stdout=subprocess.DEVNULL, stderr=error_log)
+            expired = threading.Event()
+            def expire_encode():
+                if proc.poll() is None:
+                    expired.set()
+                    proc.kill()
+            watchdog = threading.Timer(ffmpeg_timeout(), expire_encode)
+            watchdog.daemon = True
+            watchdog.start()
             try:
-                proc.stdin.write(data.tobytes())
-            except BrokenPipeError:
-                break
-        proc.stdin.close()
-        # communicate() tries to flush a closed stdin unless it is set to None.
-        proc.stdin = None
-        _, stderr = proc.communicate()
-        if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg encoding failed:\n{stderr.decode('utf8', 'replace')[-3000:]}")
+                try:
+                    from comfy.model_management import throw_exception_if_processing_interrupted
+                except ImportError:
+                    throw_exception_if_processing_interrupted = None
+                for frame_number, index in enumerate(indices):
+                    if frame_number % 8 == 0 and throw_exception_if_processing_interrupted:
+                        throw_exception_if_processing_interrupted()
+                    frame = images[index, :, :, :3].detach().cpu().clamp(0, 1)
+                    data = (frame.numpy() * 255.0 + 0.5).astype(np.uint8)
+                    try:
+                        proc.stdin.write(data.tobytes())
+                    except (BrokenPipeError, OSError):
+                        break
+                proc.stdin.close()
+                proc.stdin = None
+                try:
+                    proc.wait(timeout=ffmpeg_timeout())
+                except subprocess.TimeoutExpired as exc:
+                    raise RuntimeError("Video encoding exceeded VICVIDEO_FFMPEG_TIMEOUT.") from exc
+            finally:
+                watchdog.cancel()
+                if proc.poll() is None:
+                    stop_process(proc)
+            if expired.is_set():
+                raise RuntimeError("Video encoding exceeded VICVIDEO_FFMPEG_TIMEOUT.")
+            error_log.seek(0)
+            errors = error_log.read()[-3000:]
+            if proc.returncode != 0:
+                raise RuntimeError(f"FFmpeg encoding failed:\n{errors.decode('utf8', 'replace')}")
         if audio is not None and container != "gif" and write_audio_wav(audio, temp_audio):
             a_codec = "libopus" if container == "webm" else "aac"
             run_checked([ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -389,8 +521,7 @@ def encode_images(images, output_path, fps, encoder, container, crf, pix_fmt, pr
         return total, duration
     finally:
         if proc is not None and proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
+            stop_process(proc)
         for path in (temp_video, temp_audio):
             try:
                 path.unlink(missing_ok=True)

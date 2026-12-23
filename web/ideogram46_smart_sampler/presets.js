@@ -9,15 +9,28 @@ const PRESETS = {"Native 12": 12, "Fast 8": 8, "Extended 16": 16};
 function migrateLegacyWidgets(info) {
     if (!Array.isArray(info?.widgets_values)) return info;
     const values = [...info.widgets_values];
-    if (values[12] === "enable" || values[12] === "disable") values.splice(12, 1);
+    const sigmaModes = ["Native", "Stage Weighted", "Smooth Warp", "Composition Focus", "Typography Focus"];
+    const legacyModes = [...sigmaModes, "Adaptive Refinement"];
+    const referenceModes = ["Native", "Attention Baseline", "Constant", "Early Focus", "Late Focus", "Balanced"];
+    const toggle = v => v === "enable" || v === "disable";
+    const strength = v => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+    // Only migrate complete, recognizable positional layouts. Converted
+    // widgets may be null; leave ambiguous layouts untouched.
+    const prefix = typeof values[2] === "string" && toggle(values[11]);
+    if (!prefix) return info;
+    if ((values.length === 15 || values.length === 17) && toggle(values[12]) &&
+        legacyModes.includes(values[13]) && strength(values[14]) &&
+        (values.length === 15 || (referenceModes.includes(values[15]) && strength(values[16])))) {
+        values.splice(12, 1);
+    }
+    if (!((values.length === 14 || values.length === 16) && legacyModes.includes(values[12]) && strength(values[13]) &&
+        (values.length === 14 || (referenceModes.includes(values[14]) && strength(values[15]))))) return info;
     const oldPresets = {"Fast 8 (Experimental)": "Fast 8", "Balanced 16 (Experimental)": "Extended 16", "Quality 20 (Experimental)": "Custom"};
     if (Object.hasOwn(oldPresets, values[2])) values[2] = oldPresets[values[2]];
     if (values[12] === "Adaptive Refinement") {
         values[12] = "Native";
         console.warn("[VicNodes] Ideogram 4.6: retired Adaptive Refinement migrated to Native.");
     }
-    const sigmaModes = ["Native", "Stage Weighted", "Smooth Warp", "Composition Focus", "Typography Focus"];
-    const referenceModes = ["Native", "Attention Baseline", "Constant", "Early Focus", "Late Focus", "Balanced"];
     if (values.length === 16 && sigmaModes.includes(values[12]) &&
         typeof values[13] === "number" && referenceModes.includes(values[14]) &&
         typeof values[15] === "number") {
@@ -46,7 +59,7 @@ app.registerExtension({
             const setPreset = preset.callback;
             preset.callback = (value, ...rest) => {
                 setPreset?.call(preset, value, ...rest);
-                if (!(value in PRESETS)) return;
+                if (!Object.hasOwn(PRESETS, value)) return;
                 applying = true;
                 try {
                     for (const [key, v] of Object.entries({...BASE, steps: PRESETS[value]})) {

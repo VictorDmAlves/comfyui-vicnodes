@@ -12,6 +12,11 @@
 
 ## Latest release
 
+### 1.0.1
+- Improved Impact Pack import error handling.
+- Cleaned up failed fallback import paths.
+- Updated canvas refresh handling for multiple Workflows.
+
 ### 1.0
 - Initial commit.
 

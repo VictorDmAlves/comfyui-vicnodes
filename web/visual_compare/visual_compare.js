@@ -1,5 +1,5 @@
 /**
- * Visual Compare v1.0.0 — LiteGraph frontend (initial public release).
+ * Visual Compare v1.0.1 — LiteGraph frontend (stability patch).
  * No Nodes 2.0, DOM widget or third-party frontend dependencies required.
  */
 import { app } from "../../../scripts/app.js";
@@ -32,7 +32,13 @@ const runtime = new WeakMap();
 let activeViewer = null;
 
 function clamp(v, min = 0, max = 1) { return Math.min(max, Math.max(min, v)); }
-function isValidRect(r) { return r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0.002 && r.h > 0.002; }
+function isValidRect(r) {
+  if (!r || typeof r !== "object") return false;
+  const { x, y, w, h } = r;
+  return [x, y, w, h].every(Number.isFinite)
+    && x >= 0 && y >= 0 && w > 0.002 && h > 0.002
+    && x + w <= 1 + 1e-9 && y + h <= 1 + 1e-9;
+}
 function safeText(t) { return String(t ?? "").slice(0, 90); }
 function stateFor(node) {
   node.properties ||= {};
@@ -48,7 +54,7 @@ function stateFor(node) {
   s.threshold = clamp(Number.isFinite(+s.threshold) ? +s.threshold : 0.12);
   s.magnification = [2, 4, 8].includes(+s.magnification) ? +s.magnification : 4;
   if (!["contain", "cover", "stretch"].includes(s.fit)) s.fit = "contain";
-  if (!isValidRect(s.region)) s.region = null;
+  if (!isValidRect(s.region)) { s.region = null; s.focus = false; }
   if (!["auto", "current", "all-b", "all-a", "paired"].includes(s.exportScope)) s.exportScope = "auto";
   s.exportPage = Math.max(0, Math.floor(Number(s.exportPage) || 0));
   if (!["A", "B"].includes(s.manualStepSide)) s.manualStepSide = "B";
@@ -532,8 +538,21 @@ function registerNode(nodeType) {
   const oldExecuted = proto.onExecuted;
   proto.onExecuted = async function (data) {
     oldExecuted?.call(this, data);
-    if (!data?.a_images?.length || !data?.b_images?.length) return;
     const r = rt(this);
+    // Invalidate any image loads from a previous run before updating previews.
+    r.loadToken = null;
+    const validBatch = items => Array.isArray(items) && items.length > 0
+      && items.length <= 64 && items.every(item => item && typeof item.filename === "string" && item.filename.length > 0);
+    if (!validBatch(data?.a_images) || !validBatch(data?.b_images)) {
+      r.imagesA = []; r.imagesB = [];
+      r.a = r.b = null;
+      r.cache.clear(); r.thumbs = null; r.diff = null;
+      r.error = "Incomplete Visual Compare preview data. Queue the Workflow again.";
+      syncNativeSelection(this);
+      syncBlink(this); dirty(this);
+      if (activeViewer?.node === this) activeViewer.refresh();
+      return;
+    }
     r.imagesA = data.a_images.slice();
     r.imagesB = data.b_images.slice();
     r.cache.clear();

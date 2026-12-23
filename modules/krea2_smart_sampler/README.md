@@ -14,6 +14,14 @@ It supports **TXT2IMG, IMG2IMG, and second-pass refinement** without requiring a
 
 ## Latest release
 
+### 1.0.5
+- Improved external SIGMAS validation, rejecting non-finite values (NaN and Inf) while preserving valid sigma schedules.
+- Improved Prompt Adherence stability by preventing overlapping adjustments from interfering with temporary model patches.
+- Strengthened method restoration and execution safety when multiple Prompt Adherence calls share the same model.
+- Expanded regression testing for external SAMPLER/SIGMAS inputs, Prompt Adherence, and legacy Workflow migration.
+- Updated the README with clearer documentation for external samplers, API preset behavior, and backward compatibility.
+- Preserved all existing sampling modes, presets, parameters, and Workflow compatibility without changing the sampling algorithms.
+
 ### 1.0.4
 - Added optional SAMPLER and SIGMAS inputs, allowing external samplers and sigma schedules to override internal settings.
 - Reorganized the node parameters for a cleaner and more intuitive interface.
@@ -33,6 +41,8 @@ It supports **TXT2IMG, IMG2IMG, and second-pass refinement** without requiring a
 Presets update **Steps and CFG only**. They do not load or switch checkpoints, change the sampler or scheduler, modify flow shift, or alter resolution. Editing Steps or CFG manually changes the selection to **Custom**. Fast, Balanced, and Quality are tested starting points, not guaranteed quality improvements.
 
 > **Model selection:** Load Krea 2 Turbo upstream for the Turbo preset and Krea 2 RAW upstream for the RAW presets. Selecting Turbo does not convert a RAW checkpoint into the distilled model.
+
+**API usage:** Preset synchronization is handled by the ComfyUI frontend. When executing a Workflow through the API, provide the desired `steps` and `cfg` values explicitly. The backend always uses the submitted numerical values rather than silently overriding them based on the selected preset.
 
 ## Inputs and controls
 
@@ -79,6 +89,10 @@ Both optional inputs take priority over their internal equivalents:
 | **SIGMAS** | Uses the provided sigma sequence unchanged; internal Steps, Scheduler, Denoise, Mode, and Sigma Strength do not rebuild or reshape it |
 | **Both** | Uses the external sampler with the external sigma sequence |
 
+**External sampler note:** When only an external SAMPLER is connected, internal sigmas are generated using an Euler-based reference schedule. Some specialized samplers require their own sigma handling. For exact scheduler behavior, connect a matching SIGMAS node as well.
+
+External SIGMAS should contain finite values in a valid sequence for the selected sampler. The node preserves the supplied tensor without sorting, rescaling, or rebuilding it.
+
 This allows separate ComfyUI nodes, such as **KSamplerSelect**, **SamplerEulerAncestral**, or **BasicScheduler**, to provide their own sampler behavior or schedule. Noise-related options supported by an external sampler remain configured on that external node.
 
 ## Sampling modes
@@ -106,6 +120,7 @@ It can improve adherence to a prompt, but may also change contrast, lighting, te
 - The **Balanced** preset can serve as a second-pass starting point when paired with a suitable Denoise value.
 - Requires a compatible ComfyUI installation; GPU behavior should be checked with the chosen checkpoint and scheduler.
 - This node samples images; it does not add video-model support.
+- Older saved Workflows are migrated by the frontend to preserve their existing sampling values. For API-based Workflows, update legacy input names such as `quality_preset` and `sampling_mode` to `preset` and `mode`. Back up important Workflows before changing ComfyUI or frontend versions.
 
 ## Sources
 
@@ -114,6 +129,7 @@ It can improve adherence to a prompt, but may also change contrast, lighting, te
 - [ComfyUI — native samplers](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py) — scheduler and sampler integration.
 - [MOSS Smart Sampler](https://github.com/VictorDmAlves/comfyui-moss-smart-sampler) — earlier project that inspired the sampler design.
 - [ComfyUI-Krea2-Enhancer](https://github.com/K3nt3L/ComfyUI-Krea2-Enhancer) — original inspiration for the optional Prompt Adherence implementation (MIT license).
+- [MOSS Smart Sampler](../moss_smart_sampler/README.md) — VicNodes sampler project that inspired the preset system and experimental sampling strategies.
 
 ### Third-party attribution
 

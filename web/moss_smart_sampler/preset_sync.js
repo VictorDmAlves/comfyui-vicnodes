@@ -16,6 +16,43 @@ const lookup = (node, name) => node.widgets?.find((widget) => widget.name === na
 const knownProfile = (name) => Object.hasOwn(PRESET_VALUES, name);
 const normalizeName = (value) => PRESET_ALIAS[value] || value;
 
+// Workflow JSON may store widget values by position. In v1.2.0, denoise
+// moved before the renamed mode widget, so old v1.0/v1.1 workflows could
+// restore the wrong types before preset synchronization had a chance to run.
+// Only migrate known, recognizable legacy layouts; leave current and unknown
+// layouts untouched. Do not change the serialized node id or its API inputs.
+const MODES = new Set(["Native Reference", "Stage Weighted", "Smooth Warp"]);
+
+function normalizeWorkflowWidgetOrder(info) {
+  if (!info || typeof info !== "object") return info;
+  let result = info;
+  const values = info.widgets_values;
+  if (Array.isArray(values) && MODES.has(values[7])) {
+    let updated = null;
+    if (typeof values[8] === "number" && typeof values[9] === "number" &&
+        typeof values[10] === "number" && typeof values[11] === "boolean") {
+      // v0.5.1-v1.1.0: strategy, strength, bias, denoise, add_noise.
+      updated = [...values];
+      updated.splice(7, 5, values[10], values[7], values[8], values[9], values[11]);
+    } else if (typeof values[8] === "number" && typeof values[9] === "number" &&
+               typeof values[10] === "boolean" && typeof values[11] === "number") {
+      // v0.5.0: strategy, bias, denoise, add_noise, optional strength.
+      updated = [...values];
+      updated.splice(7, 5, values[9], values[7], values[11], values[8], values[10]);
+    }
+    if (updated) result = { ...result, widgets_values: updated };
+  }
+  // Modern workflows may also carry name-indexed values. Preserve them while
+  // resolving the old field name; the frontend can then prefer those values.
+  const named = info.widgets_values_named;
+  if (named && Object.hasOwn(named, "sigma_strategy") &&
+      !Object.hasOwn(named, "mode")) {
+    const { sigma_strategy, ...rest } = named;
+    result = { ...result, widgets_values_named: { ...rest, mode: sigma_strategy } };
+  }
+  return result;
+}
+
 function repaint(node) {
   node.setDirtyCanvas?.(true, true);
 }
@@ -150,7 +187,8 @@ app.registerExtension({
     nodeType.prototype.configure = function (...args) {
       this.__mossPresetSyncLoading = true;
       try {
-        return previousConfigure?.apply(this, args);
+        const serialized = normalizeWorkflowWidgetOrder(args[0]);
+        return previousConfigure?.apply(this, serialized === args[0] ? args : [serialized, ...args.slice(1)]);
       } finally {
         this.__mossPresetSyncLoading = false;
         attachNode(this);

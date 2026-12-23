@@ -82,18 +82,29 @@ def _load_impact_wildcards() -> ModuleType:
     """Import Impact Pack's wildcard engine, with a path-based fallback."""
     try:
         return importlib.import_module("impact.wildcards")
-    except ModuleNotFoundError:
-        pass
+    except ModuleNotFoundError as exc:
+        # An internal missing dependency is not the same as a missing Impact Pack.
+        if exc.name not in ("impact", "impact.wildcards"):
+            raise
 
     for impact_root in _iter_impact_roots():
         modules_dir = impact_root / "modules"
         modules_dir_text = str(modules_dir)
-        if modules_dir_text not in sys.path:
+        added_to_path = modules_dir_text not in sys.path
+        if added_to_path:
             sys.path.insert(0, modules_dir_text)
+        loaded = False
         try:
-            return importlib.import_module("impact.wildcards")
-        except ModuleNotFoundError:
-            continue
+            result = importlib.import_module("impact.wildcards")
+            loaded = True
+            return result
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("impact", "impact.wildcards"):
+                raise
+        finally:
+            # Keep a working fallback path, but don't retain paths from failures.
+            if added_to_path and not loaded and modules_dir_text in sys.path:
+                sys.path.remove(modules_dir_text)
 
     raise RuntimeError(
         "ComfyUI-Impact-Pack was not found. Install or enable the Impact Pack "

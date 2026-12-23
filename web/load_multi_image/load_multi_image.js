@@ -1,5 +1,5 @@
 /**
- * Load Multi Image v1.0.8
+ * Load Multi Image v1.2.1
  * A lightweight LiteGraph UI: one visible image picker + preview, with
  * explicit pairs of IMAGE and MASK output ports for the added slots.
  */
@@ -180,8 +180,9 @@ async function copySourceImage(filename) {
  * LoadImage implementation reads PNG alpha as the MASK output, just as on
  * ComfyUI's standard Load Image node. No separate in-memory masks are needed.
  *
- * ComfyApp.open_maskeditor is a compatibility API provided by the frontend.
- * Its use is isolated here so future ComfyUI updates can be supported easily.
+ * The public Mask Editor command targets a selected real canvas node, not this
+ * slot-specific adapter. Retain the currently working, deprecated clipspace
+ * compatibility entry point until a public targeted-node API is available.
  */
 function makeMaskEditorAdapter(node, index, originalFilename) {
     const record = imageViewPath(originalFilename);
@@ -230,12 +231,15 @@ function makeMaskEditorAdapter(node, index, originalFilename) {
     return adapter;
 }
 
-function openSlotMaskEditor(node) {
+function openSlotMaskEditor(node, index, filename) {
     const state = uiState(node);
-    if (!state) return;
-    const index = state.current;
-    const filename = getWidget(node, index)?.value;
-    if (!selected(filename)) return;
+    if (!state || index < 0 || index >= state.count || !selected(filename)) return;
+    // Menus can outlive the selected slot. Never target whichever slot happens
+    // to be active when this callback is eventually executed.
+    if (getWidget(node, index)?.value !== filename) {
+        window.alert(`${BASE_TITLE}: the image changed after the menu opened. Open the menu again to edit its mask.`);
+        return;
+    }
     if (typeof ComfyApp?.open_maskeditor !== "function") {
         window.alert("Load Multi Image: the native Mask Editor is unavailable in this ComfyUI frontend.");
         return;
@@ -258,24 +262,21 @@ function openSlotMaskEditor(node) {
     }
 }
 
-// Use LiteGraph's existing node menu rather than registering `node.imgs`.
-// `node.imgs` made the empty node's right-click menu disappear in v1.0.0.
-function addImageContextMenu(node, canvas, options) {
+// Return menu entries through ComfyUI's extension hook, not a prototype patch.
+// Keep `node.imgs` unset: it previously broke the empty node's context menu.
+function imageContextMenuItems(node, canvas) {
     const state = uiState(node);
-    if (!state || !isOverPreview(node, canvas)) return;
-    // Capture the active filename when the menu opens, not when an action runs.
-    const filename = getWidget(node, state.current)?.value;
-    if (!selected(filename)) return;
-    const items = [
+    if (!state || !isOverPreview(node, canvas)) return [];
+    const index = state.current;
+    // Capture both the slot index and filename while the menu is created.
+    const filename = getWidget(node, index)?.value;
+    if (!selected(filename)) return [];
+    return [
         { content: "Open Image", callback: () => openSourceImage(filename) },
         { content: "Save Image", callback: () => saveSourceImage(filename) },
         { content: "Copy Image", callback: () => { void copySourceImage(filename); } },
-        { content: "Open in Mask Editor", callback: () => openSlotMaskEditor(node) },
+        { content: "Open in Mask Editor", callback: () => openSlotMaskEditor(node, index, filename) },
     ];
-    // Native/other-extension menu entries take precedence if already offered.
-    const extras = items.filter((item) => !options.some(
-        (entry) => entry?.content === item.content));
-    if (extras.length) options.unshift(...extras, null);
 }
 
 /**
@@ -606,18 +607,22 @@ async function uploadImages(node, files) {
             if (!selected(getWidget(node, i)?.value)) available.push(i);
         }
         for (let index = 0; index < files.length; index++) {
-            if (!available.length) {
-                if (!addSlot(node, false)) break;
-                available.push(state.count - 1);
-            }
-            const target = available.shift();
+            // Do not add a blank slot before the upload succeeds. A network
+            // error should leave the existing slot count and wiring unchanged.
+            const needsSlot = available.length === 0;
+            if (needsSlot && state.count >= state.max) break;
+            const target = needsSlot ? state.count : available.shift();
             const form = new FormData();
             form.append("image", files[index]);
             form.append("type", "input");
             const response = await api.fetchApi("/upload/image", { method: "POST", body: form });
             if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             const record = await response.json();
+            if (typeof record?.name !== "string" || !record.name) {
+                throw new Error("The image upload did not return a filename.");
+            }
             const path = record.subfolder ? `${record.subfolder}/${record.name}` : record.name;
+            if (target >= state.count && !addSlot(node, false)) break;
             updateFile(node, target, path, false);
             state.current = target;
             uploaded++;
@@ -721,6 +726,11 @@ function attachUI(node, maximum) {
 
 app.registerExtension({
     name: "VicNodes.LoadMultiImage.V1",
+    getNodeMenuItems(node) {
+        if (node?.comfyClass !== CLASS_NAME && node?.type !== CLASS_NAME) return [];
+        const items = imageContextMenuItems(node, app.canvas);
+        return items.length ? [...items, null] : [];
+    },
     beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== CLASS_NAME) return;
         // Each output pair is independently typed in the backend. JS just
@@ -772,12 +782,6 @@ app.registerExtension({
                     refreshUI(this, savedSize ? "restore" : "update");
                 });
             }
-            return result;
-        };
-        const originalMenu = nodeType.prototype.getExtraMenuOptions;
-        nodeType.prototype.getExtraMenuOptions = function (canvas, options, ...args) {
-            const result = originalMenu?.call(this, canvas, options, ...args);
-            if (Array.isArray(options)) addImageContextMenu(this, canvas, options);
             return result;
         };
         const originalSerialize = nodeType.prototype.onSerialize;

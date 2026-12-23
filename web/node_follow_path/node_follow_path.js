@@ -1,13 +1,13 @@
 /**
- * Node Follow Path v1.0 - VicNodes frontend-only module.
+ * Node Follow Path v1.0.1 - VicNodes frontend-only module.
  * This is the ONLY .js file of this module, so ComfyUI auto-imports it once.
  * All helpers are .mjs to avoid the /extensions recursive *.js auto-import.
  */
 import { app } from '../../../scripts/app.js';
-import { makeConfig, readPosition } from './follow_engine.mjs';
-import { getConfig, setConfig, ensureSerialization, restoreOriginal } from './follow_position.mjs';
-import { initCamera, refreshCamera, onWorkflowChanged } from './follow_camera.mjs';
-import { openEditor } from './follow_editor.mjs';
+import { makeConfig, readPosition } from './follow_engine.mjs?v=1.0.1-hotfix.1';
+import { getConfig, setConfig, setFollowEnabled, ensureSerialization, restoreOriginal, markNodeCreated, markLoadedGraphNode } from './follow_position.mjs?v=1.0.1-hotfix.1';
+import { initCamera, refreshCamera, onWorkflowChanged } from './follow_camera.mjs?v=1.0.1-hotfix.1';
+import { openEditor } from './follow_editor.mjs?v=1.0.1-hotfix.1';
 
 const cssId = 'vic-node-follow-path-style';
 if (!document.getElementById(cssId)) {
@@ -34,7 +34,11 @@ function changeConfig(node, edit) {
   const pos = readPosition(node);
   if (!pos) return;
   const cfg = getConfig(node) ?? makeConfig(pos);
-  setConfig(node, { ...cfg, ...edit });
+  if (Object.keys(edit).length === 1 && Object.hasOwn(edit, 'enabled') && getConfig(node)) {
+    setFollowEnabled(node, edit.enabled);
+  } else {
+    setConfig(node, { ...cfg, ...edit });
+  }
   node.graph?.change?.();
   refreshCamera();
 }
@@ -44,14 +48,16 @@ app.registerExtension({
 
   setup(appInstance) {
     initCamera(appInstance);
-    console.info('[VicNodes] Node Follow Path v1.0 initialized (classic canvas)');
+    console.info('[VicNodes] Node Follow Path v1.0.1 initialized (classic canvas)');
   },
 
   nodeCreated(node) {
+    markNodeCreated(node);
     if (getConfig(node)) ensureSerialization(node);
   },
 
   loadedGraphNode(node) {
+    markLoadedGraphNode(node);
     if (getConfig(node)) {
       ensureSerialization(node);
       refreshCamera();

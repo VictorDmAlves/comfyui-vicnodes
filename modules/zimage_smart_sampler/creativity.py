@@ -42,6 +42,8 @@ def scramble_latent(x, seed, amount=1.0):
         raise ValueError('Creativity amount must be in [0, 1]')
     if amount == 0 or min(x.shape[-2:]) < 2:
         return x
+    if not torch.isfinite(x).all():
+        raise ValueError("Creativity requires finite latent values")
     work = x.float() if x.dtype in (torch.float16, torch.bfloat16) else x
     h, w = work.shape[-2:]
     g = torch.Generator(device='cpu').manual_seed((seed + 16) & UINT64)
@@ -66,4 +68,7 @@ def scramble_latent(x, seed, amount=1.0):
     merged = _match_stats(merged, work)
     if amount < 1:
         merged = _match_stats(torch.lerp(work, merged, amount), work)
-    return merged.to(x.dtype)
+    result = merged.to(x.dtype)
+    if not torch.isfinite(result).all():
+        raise ValueError("Creativity produced nonfinite latent values")
+    return result

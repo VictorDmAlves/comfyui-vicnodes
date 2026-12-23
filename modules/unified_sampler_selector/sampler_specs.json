@@ -22,8 +22,7 @@
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "euler_ancestral_cfg_pp": {
     "native": "SamplerEulerAncestralCFGPP",
@@ -48,8 +47,7 @@
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_2s_ancestral": {
     "native": "SamplerDPMPP_2S_Ancestral",
@@ -74,8 +72,7 @@
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_2m_sde": {
     "native": "SamplerDPMPP_2M_SDE",
@@ -118,8 +115,7 @@
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_3m_sde": {
     "native": "SamplerDPMPP_3M_SDE",
@@ -153,8 +149,7 @@
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_sde": {
     "native": "SamplerDPMPP_SDE",
@@ -198,8 +193,7 @@
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "er_sde": {
     "native": "SamplerER_SDE",
@@ -243,8 +237,7 @@
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "sa_solver": {
     "native": "SamplerSASolver",
@@ -317,8 +310,7 @@
         "kind": "bool",
         "default": false
       }
-    ],
-    "model": true
+    ]
   },
   "seeds_2": {
     "native": "SamplerSEEDS2",
@@ -362,8 +354,7 @@
         "precision": 2,
         "tooltip": ""
       }
-    ],
-    "model": false
+    ]
   },
   "lms": {
     "native": "SamplerLMS",
@@ -377,8 +368,7 @@
         "step": 1,
         "precision": 0
       }
-    ],
-    "model": false
+    ]
   },
   "dpm_adaptive": {
     "native": "SamplerDPMAdaptative",
@@ -482,7 +472,6 @@
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   }
 }

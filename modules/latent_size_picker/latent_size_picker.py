@@ -1,4 +1,4 @@
-"""Latent Size Picker - version 1.0.2 (VicNodes).
+"""Latent Size Picker - version 1.0.3 (VicNodes).
 
 Image-only size picker. WAN 14B uses the same ordinary 4D zero latent as
 comfyui_essentials; ComfyUI's KSampler normalizes it for the connected model.
@@ -13,6 +13,11 @@ import math
 import re
 
 LOG = logging.getLogger("LatentSizePicker")
+
+# Generous upper bound for estimated peak empty-latent allocations, including
+# transient native conversions. This protects against pathological requests;
+# it does not predict the RAM/VRAM needed for actual inference.
+_MAX_EMPTY_LATENT_BYTES = 2 * 1024**3  # 2 GiB, float32 estimate
 
 # Preserves the Essentials-style resolutions (including the aspect labels)
 # and adds a few common image sizes. No dependency on comfyui_essentials.
@@ -89,6 +94,10 @@ def _model_info(model):
     config_name = type(config).__name__.lower() if config is not None else ""
     unet_cfg = getattr(config, "unet_config", None)
     image_model = str(unet_cfg.get("image_model", "")).lower() if isinstance(unet_cfg, dict) else ""
+    # WAN's model_type distinguishes T2V from I2V/camera/animation, even
+    # when those variants share the exact same latent_format and channel count.
+    # Missing metadata is allowed for compatibility with existing wrappers.
+    wan_model_type = str(unet_cfg.get("model_type", "")).lower() if isinstance(unet_cfg, dict) else ""
     latent = getattr(base, "latent_format", None)
     if latent is None and config is not None:
         latent = getattr(config, "latent_format", None)
@@ -101,11 +110,11 @@ def _model_info(model):
     channels = getattr(latent, "latent_channels", None)
     dimensions = getattr(latent, "latent_dimensions", None)
     spatial_ratio = getattr(latent, "spacial_downscale_ratio", None)
-    return name, config_name, image_model, fmt_name, channels, dimensions, spatial_ratio
+    return name, config_name, image_model, fmt_name, channels, dimensions, spatial_ratio, wan_model_type
 
 
 def _detect_native_profile(model):
-    base_name, config_name, image_model, fmt, channels, dims, spatial = _model_info(model)
+    base_name, config_name, image_model, fmt, channels, dims, spatial, wan_model_type = _model_info(model)
     identifier = " ".join([base_name, config_name, image_model])
 
     # Explicit 64-channel image formats. Reuse ComfyUI's built-in
@@ -138,14 +147,18 @@ def _detect_native_profile(model):
     # x4 temporal. Wan 2.2 TI2V 5B uses Wan22: 48 channels, x16 spatial,
     # x4 temporal. Restrict this to actual Wan video models: other image
     # models may reuse the Wan latent format (for example PAN2).
-    if (image_model in {"wan2.1", "wan2.2"}
-            and dims == 3 and fmt == "wan21"
-            and channels == 16 and spatial == 8):
-        return "wan21"
-    if (image_model in {"wan2.1", "wan2.2"}
-            and dims == 3 and fmt == "wan22"
-            and channels == 48 and spatial == 16):
-        return "wan22"
+    if (image_model in {"wan2.1", "wan2.2"} and dims == 3
+            and fmt in {"wan21", "wan22"}):
+        if wan_model_type and wan_model_type != "t2v":
+            raise ValueError(
+                f"WAN model_type={wan_model_type!r} needs its specialized "
+                "conditioning and latent nodes. Latent Size Picker supports "
+                "single-frame WAN T2V/TI2V only."
+            )
+        if fmt == "wan21" and channels == 16 and spatial == 8:
+            return "wan21"
+        if fmt == "wan22" and channels == 48 and spatial == 16:
+            return "wan22"
 
     if any(hint in identifier for hint in VIDEO_MODEL_HINTS) or (dims not in (None, 2)):
         raise ValueError(
@@ -167,11 +180,16 @@ def _align_16(value: float) -> int:
 
 def _calculate_size(resolution, orientation, width_override,
                     height_override, lock_aspect_ratio, megapixels_target):
-    match = re.match(r"^(\d+)x(\d+)\s*\(", resolution)
+    # Match the *whole* label. Previously a valid prefix followed by arbitrary
+    # trailing characters was accepted without explanation.
+    match = (re.fullmatch(r"(\d+)x(\d+)\s*\(\d+(?:\.\d+)?\)", resolution)
+             if isinstance(resolution, str) else None)
     if not match:
         raise ValueError(f"Invalid resolution preset: {resolution!r}")
     w = int(match.group(1))
     h = int(match.group(2))
+    if not (16 <= w <= 16384 and 16 <= h <= 16384):
+        raise ValueError("Resolution preset dimensions must be within 16..16384 pixels.")
     if orientation == "Portrait" and w > h:
         w, h = h, w
     elif orientation == "Landscape" and h > w:
@@ -243,43 +261,37 @@ def _run_native_empty(profile: str, width: int, height: int,
     if not isinstance(result, dict) or "samples" not in result:
         raise RuntimeError(f"Native ComfyUI node {class_name} returned an unexpected result.")
 
-    # Validate to avoid silently returning a wrong format after upstream changes.
-    expected_channels = {"standard": 4, "sd3": 16, "flux2": 128,
-                         "qwen21": 4, "hunyuan21": 4,
-                         "wan21": 4, "wan22": 48}[profile]
-    expected_dims = 5 if profile == "wan22" else 4
+    # Validate *all* tensor axes after the native call, not only channel count
+    # and rank. An upstream change must never silently mismatch the declared
+    # width/height or user-selected batch size.
+    layouts = {
+        "standard": (4, 8), "sd3": (16, 8), "flux2": (128, 16),
+        "qwen21": (4, 8), "hunyuan21": (4, 8),
+        "wan21": (4, 8), "wan22": (48, 16),
+    }
+    channels, scale = layouts[profile]
+    expected_shape = ((batch_size, channels, 1, height // scale, width // scale)
+                      if profile == "wan22" else
+                      (batch_size, channels, height // scale, width // scale))
     actual_shape = getattr(result["samples"], "shape", None)
-    if (actual_shape is None or len(actual_shape) != expected_dims
-            or int(actual_shape[1]) != expected_channels):
+    if actual_shape is None:
+        raise RuntimeError(f"Native {class_name} returned samples without a shape.")
+    if (profile == "wan22" and batch_size > 1
+            and tuple(actual_shape) == (1, *expected_shape[1:])):
+        # Some builds allocate only one WAN22 empty item. Only repeat when
+        # every other axis already matches the expected native format.
+        try:
+            native_utils = importlib.import_module("comfy.utils")
+            repeat = getattr(native_utils, "repeat_to_batch_size")
+        except (ImportError, AttributeError) as exc:
+            raise RuntimeError("ComfyUI's native repeat_to_batch_size is unavailable.") from exc
+        result = {**result, "samples": repeat(result["samples"], batch_size, dim=0)}
+        actual_shape = getattr(result["samples"], "shape", None)
+    if actual_shape is None or tuple(actual_shape) != expected_shape:
         raise RuntimeError(
-            f"Native {class_name} returned an incompatible latent shape {actual_shape}; "
-            f"expected {expected_dims}D with {expected_channels} channels."
+            f"Native {class_name} returned latent shape {actual_shape}; "
+            f"expected {expected_shape}. Check the installed ComfyUI version."
         )
-    if profile == "wan22":
-        # Some ComfyUI builds of Wan22ImageToVideoLatent return a single empty
-        # item even when batch_size > 1. Reuse the native repeat helper to
-        # preserve the picker's existing batch-size contract.
-        if batch_size > 1 and actual_shape[0] == 1:
-            try:
-                native_utils = importlib.import_module("comfy.utils")
-                repeat = getattr(native_utils, "repeat_to_batch_size")
-            except (ImportError, AttributeError) as exc:
-                raise RuntimeError("ComfyUI's native repeat_to_batch_size is unavailable.") from exc
-            result = {**result, "samples": repeat(result["samples"], batch_size, dim=0)}
-            actual_shape = result["samples"].shape
-        expected_shape = (batch_size, 48, 1, height // 16, width // 16)
-        if tuple(actual_shape) != expected_shape:
-            raise RuntimeError(
-                f"Native {class_name} returned {actual_shape}; expected {expected_shape}."
-            )
-    if profile == "wan21":
-        # Identical to Essentials' Empty Latent Size Picker output. The core
-        # KSampler applies fix_empty_latent_channels using the actual MODEL.
-        expected_shape = (batch_size, 4, height // 8, width // 8)
-        if tuple(actual_shape) != expected_shape:
-            raise RuntimeError(
-                f"Native EmptyLatentImage returned {actual_shape}; expected {expected_shape}."
-            )
     return result
 
 
@@ -323,6 +335,40 @@ def _run_native_model_adjustment(model, latent, profile, width, height):
     # spatial dimensions a second time, causing undersized decoded images.
     return {**latent, "samples": samples,
             "downscale_ratio_spacial": expected_downscale}
+
+
+def _check_allocation_budget(profile: str, width: int, height: int, batch_size: int):
+    """Bound pathological empty-latent allocations before invoking ComfyUI.
+
+    Includes approximate float32 native buffers, model conversion buffers,
+    and the WAN21 single-frame sampler's channel expansion. This protects
+    against extreme settings, not ordinary out-of-memory inference failures.
+    """
+    layouts = {
+        "standard": (4, 8), "sd3": (16, 8), "flux2": (128, 16),
+        "qwen21": (4, 8), "hunyuan21": (4, 8),
+        "wan21": (4, 8), "wan22": (48, 16),
+    }
+    channels, scale = layouts[profile]
+    raw_elements = batch_size * channels * (height // scale) * (width // scale)
+    if profile in ("qwen21", "hunyuan21"):
+        final_scale = 16 if profile == "qwen21" else 32
+        extra_elements = batch_size * 64 * (height // final_scale) * (width // final_scale)
+    elif profile == "wan21":
+        extra_elements = 4 * raw_elements  # 16 channels in the sampler
+    elif profile == "wan22" and batch_size > 1:
+        extra_elements = 48 * (height // 16) * (width // 16)  # native batch=1
+    else:
+        extra_elements = 0
+    estimated_bytes = 4 * (raw_elements + extra_elements)
+    if estimated_bytes > _MAX_EMPTY_LATENT_BYTES:
+        mib = estimated_bytes / (1024**2)
+        limit_mib = _MAX_EMPTY_LATENT_BYTES / (1024**2)
+        raise ValueError(
+            f"Empty latent request would require approximately {mib:,.0f} MiB "
+            f"of tensor memory (safety limit {limit_mib:,.0f} MiB). "
+            "Reduce resolution or batch_size to avoid exhausting RAM/VRAM."
+        )
 
 
 class LatentSizePicker:
@@ -404,7 +450,14 @@ class LatentSizePicker:
                 # Follow that alignment for the 48-channel TI2V 5B format.
                 width = max(32, int(math.floor(width / 32.0 + 0.5)) * 32)
                 height = max(32, int(math.floor(height / 32.0 + 0.5)) * 32)
-        latent = _run_native_empty(profile, width, height, int(batch_size))
+        try:
+            batch_size = int(batch_size)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("batch_size must be an integer between 1 and 4096.") from exc
+        if not 1 <= batch_size <= 4096:
+            raise ValueError("batch_size must be between 1 and 4096.")
+        _check_allocation_budget(profile, width, height, batch_size)
+        latent = _run_native_empty(profile, width, height, batch_size)
         latent = _run_native_model_adjustment(model, latent, profile, width, height)
         LOG.debug("native=%s, profile=%s, dimensions=%sx%s, batch=%s",
                   NATIVE_NODES[profile][1], profile, width, height, batch_size)

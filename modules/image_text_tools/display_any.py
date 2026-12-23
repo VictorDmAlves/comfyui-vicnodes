@@ -1,6 +1,5 @@
 """Read-only text inspection for arbitrary ComfyUI values."""
 import json
-import reprlib
 
 import numpy as np
 import torch
@@ -33,7 +32,7 @@ def _normalize(value):
     if isinstance(value, torch.nn.Module):
         return f'<{type(value).__module__}.{type(value).__qualname__}>'
     try:
-        return _limit(reprlib.repr(value), 2000)
+        return f'<{type(value).__module__}.{type(value).__qualname__}>'
     except Exception:
         return f'<{type(value).__name__}: representation unavailable>'
 
@@ -54,15 +53,20 @@ def format_value(value):
 
 def _normalize_bounded(value):
     budget = [1000]
+    chars = [MAX_TEXT // 2]
     seen = set()
     from itertools import islice
 
     def visit(v, depth=0):
-        if budget[0] <= 0:
+        if budget[0] <= 0 or chars[0] <= 0:
             return '[Display limit reached]'
         budget[0] -= 1
         if not isinstance(v, (dict, list, tuple)):
-            return _normalize(v)
+            result = _normalize(v)
+            if isinstance(result, str):
+                result = _limit(result, chars[0])
+                chars[0] -= len(result)
+            return result
         if depth >= MAX_DEPTH:
             return '[Maximum nesting depth reached]'
         if id(v) in seen:
@@ -72,16 +76,18 @@ def _normalize_bounded(value):
             if isinstance(v, dict):
                 result = {}
                 for k, item in islice(v.items(), 30):
-                    if budget[0] <= 0:
+                    if budget[0] <= 0 or chars[0] <= 0:
                         result['[Display limit reached]'] = True
                         break
-                    result[str(k)[:500]] = visit(item, depth + 1)
+                    key = k[:500] if isinstance(k, str) else (str(k) if type(k) in (int, float, bool, type(None)) else type(k).__name__)
+                    chars[0] -= len(key)
+                    result[key] = visit(item, depth + 1)
                 if len(v) > 30:
                     result['[More entries]'] = len(v) - 30
                 return result
             result = []
             for item in islice(v, 30):
-                if budget[0] <= 0:
+                if budget[0] <= 0 or chars[0] <= 0:
                     result.append('[Display limit reached]')
                     break
                 result.append(visit(item, depth + 1))

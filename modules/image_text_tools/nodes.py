@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import logging
+from comfy.model_management import throw_exception_if_processing_interrupted
 
 from . import file_utils as f
 from . import image_utils as im
@@ -98,11 +99,20 @@ class LoadImagesFromDirectory:
         if not files:
             raise ValueError(f'Image and Text Tools: no supported images in selected range: {root}')
         images, masks, originals, paths, names, widths, heights, original_masks = ([] for _ in range(8))
+        memory = 0
+        warned = False
         for p in files:
+            throw_exception_if_processing_interrupted()
             try:
                 image, mask, original, original_mask, w, h = im.load_one(f.allowed(p), resize_mode, scale_factor, target_width, target_height, keep_aspect_ratio, int(multiple_of), interpolation)
             except Exception as e:
                 raise RuntimeError(f'Image and Text Tools: failed to load {p}: {e}') from e
+            memory += sum(t.numel() * t.element_size() for t in (original, original_mask))
+            if image is not original:
+                memory += sum(t.numel() * t.element_size() for t in (image, mask))
+            if memory >= 2 * 1024**3 and not warned:
+                LOG.warning("Loaded tensors exceed 2 GiB; consider smaller image_load_cap ranges.")
+                warned = True
             images.append(image); masks.append(mask); originals.append(original); original_masks.append(original_mask)
             paths.append(str(p)); names.append(p.name); widths.append(w); heights.append(h)
         LOG.info('Loaded %d images from %s', len(files), root)
@@ -184,7 +194,14 @@ def save_items(opts, stems, extensions, writer_for, protect_stems=False):
     with f.LOCK:
         root = f.directory(opts['output_path'], True)
         plans = f.plan_names(root, stems, extensions, opts['existing_files'], protect_stems)
+        if opts.get("save_mode") == "Captions Only":
+            from collections import Counter
+            counts = Counter(p.stem.casefold() for p in root.iterdir() if p.is_file() and p.suffix.lower() in f.IMAGE_EXTENSIONS)
+            for paths in plans:
+                if paths and counts[paths[0].stem.casefold()] > 1:
+                    LOG.warning("Ambiguous caption stem: %s", paths[0].stem)
         for j, paths in enumerate(plans):
+            throw_exception_if_processing_interrupted()
             if paths is None:
                 LOG.warning('Skipped item %d (%s): output name conflict in %s', j + 1, stems[j], root)
                 continue
@@ -230,7 +247,7 @@ class SaveImages:
         flat, masks = collect_images(images, alpha_mask)
         if not flat:
             raise ValueError('Image and Text Tools: no images received.')
-        stems = make_names(len(flat), strings(filename, 'filename'), opts)
+        stems = make_names(len(flat), ([] if opts['naming_mode'] == 'Sequential' else strings(filename, 'filename')), opts)
         p, e = singleton(prompt, 'prompt'), singleton(extra_pnginfo, 'extra_pnginfo')
         def writer(j):
             pil = im.to_pil(flat[j], masks[j] if masks else None)
@@ -268,7 +285,7 @@ class SaveTextFile:
             raise ValueError('Image and Text Tools: no text received.')
         if not opts['allow_empty_text'] and any(not t.strip() for t in texts):
             raise ValueError('Image and Text Tools: empty text detected; no files written. Connect text or enable allow_empty_text.')
-        stems = make_names(len(texts), strings(filename, 'filename'), opts)
+        stems = make_names(len(texts), ([] if opts['naming_mode'] == 'Sequential' else strings(filename, 'filename')), opts)
         paths, _, count = save_items(opts, stems, [opts['file_extension']], lambda j: ([caption_writer(texts[j])], None))
         return paths[0], count
 
@@ -315,7 +332,7 @@ class SaveImageDataset:
         if write_captions and flat and len(flat) != len(texts):
             raise ValueError(f'Image and Text Tools: {len(flat)} images but {len(texts)} captions; no files written.')
         n = len(flat) if write_images else len(texts)
-        stems = make_names(n, strings(filename, 'filename'), opts)
+        stems = make_names(n, ([] if opts['naming_mode'] == 'Sequential' else strings(filename, 'filename')), opts)
         p, e = singleton(prompt, 'prompt'), singleton(extra_pnginfo, 'extra_pnginfo')
         extensions = (['.' + opts['image_format']] if write_images else []) + (['.txt'] if write_captions else [])
         def writer(j):

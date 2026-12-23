@@ -108,18 +108,20 @@ def execute(model, positive, negative, latent, seed: int, preset: str, steps: in
             add_noise: bool, sampler_input=None, sigmas_input=None,
             custom_base_preset: str = "Balanced"):
     model_sampling = validate_model(model)
-    if sampler_name not in SAMPLER_CHOICES:
-        raise ValueError("Available samplers are Euler, er_sde, and sa_solver.")
-    available = getattr(comfy.samplers, "SAMPLER_NAMES", None)
-    if available is not None and sampler_name not in available:
-        raise ValueError(f"Sampler {sampler_name!r} is unavailable in this ComfyUI build.")
-
-    turbo, resolved_steps, effective_cfg = resolve_parameters(
-        preset, steps, cfg, custom_base_preset)
-    sigma_profile = custom_base_preset if preset == "Custom" else preset
-
     using_external_sigmas = sigmas_input is not None
     using_external_sampler = sampler_input is not None
+    if not using_external_sampler:
+        if sampler_name not in SAMPLER_CHOICES:
+            raise ValueError("Available samplers are Euler, er_sde, and sa_solver.")
+        available = getattr(comfy.samplers, "SAMPLER_NAMES", None)
+        if available is not None and sampler_name not in available:
+            raise ValueError(f"Sampler {sampler_name!r} is unavailable in this ComfyUI build.")
+
+    # External SIGMAS determine the step count. Resolve only the still-active
+    # preset/CFG values; do not reject a stale or zero Steps widget.
+    turbo, resolved_steps, effective_cfg = resolve_parameters(
+        preset, 1 if using_external_sigmas else steps, cfg, custom_base_preset)
+    sigma_profile = custom_base_preset if preset == "Custom" else preset
 
     if not using_external_sigmas and not 0 <= denoise <= 1:
         raise ValueError("denoise must be in the interval [0, 1].")
@@ -161,7 +163,7 @@ def execute(model, positive, negative, latent, seed: int, preset: str, steps: in
 
     max_abs_deviation = None if reference is None else float((sigmas - reference).abs().max())
     LOGGER.info(
-        "[MOSS Smart Sampler v1.2.0] %s | preset=%s | steps=%d | cfg=%.2f | "
+        "[MOSS Smart Sampler v1.2.1] %s | preset=%s | steps=%d | cfg=%.2f | "
         "sigma_profile=%s | sampler=%s%s | scheduler=%s | mode=%s | sigma_strength=%.2f | bias=%.2f | "
         "denoise=%s | add_noise=%s | seed=%d | external_sigmas=%s | sigma=[%.6f .. %.6f] | max_abs_delta=%s",
         model_info(model, model_sampling), preset, effective_steps, effective_cfg,

@@ -1,5 +1,13 @@
 // Channel Manager: native modal, viewport-centred, with live edits via the node API.
-let activeDialog;
+let activeDialog, activeNode;
+export function closeChannelManager(node) {
+    if (activeNode === node && activeDialog) {
+        const dialog = activeDialog;
+        activeDialog = activeNode = null;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+    }
+}
 const CSS = `
 dialog.vic-sr-manager {
     --sr-panel:#20262e; --sr-input:#161c24; --sr-border:#414b57;
@@ -80,13 +88,13 @@ function typeColor(type) {
     const color = colors?.[type] ?? FALLBACK_TYPES[type] ?? '#858f9e';
     return typeof color === 'string' ? color : '#858f9e';
 }
-export function openChannelManager(node, edit, version = '1.0.1') {
-    console.info('[VicNodes.SmartReroute] Channel Manager v1.0.1 opened');
+export function openChannelManager(node, edit, version = '1.0.2') {
+    console.info(`[VicNodes.SmartReroute] Channel Manager v${version} opened`);
     if (activeDialog?.open) activeDialog.close();
     const dialog = document.createElement('dialog');
     dialog.className = 'vic-sr-manager';
     dialog.setAttribute('aria-label','Smart Reroute Channel Manager');
-    activeDialog = dialog;
+    activeDialog = dialog; activeNode = node;
     // Explicit viewport geometry avoids global dialog resets in the host frontend.
     // A native modal is in the top layer, independent of canvas pan and zoom.
     for (const [key,value] of Object.entries({position:'fixed',inset:'auto',top:'50%',left:'50%',margin:'0',transform:'translate(-50%, -50%)',width:'min(620px, calc(100vw - 24px))','max-width':'calc(100vw - 24px)','min-width':'0',height:'auto','min-height':'0','max-height':'calc(100vh - 24px)','box-sizing':'border-box'})) {
@@ -120,6 +128,8 @@ export function openChannelManager(node, edit, version = '1.0.1') {
     }
     function render(){
         const scroll=body.scrollTop;
+        const controls = [...body.querySelectorAll('button,input,select')];
+        const focusIndex = controls.indexOf(document.activeElement);
         body.replaceChildren();
         const general=el('section',null,body,'sr-section');el('h3','Appearance',general,'sr-section-title');
         const grid=el('div',null,general,'sr-grid');
@@ -152,9 +162,13 @@ export function openChannelManager(node, edit, version = '1.0.1') {
             if(!removable)remove.title='Only empty channels can be removed; at least one must remain.';
         }
         const bottom=el('div',null,section,'sr-tools');btn(bottom,'Remove empty trailing channels',()=>action(()=>node.vicRemoveEmptyTail()));btn(bottom,'Reset size',()=>action(()=>node.vicResetSize()));
+        if (focusIndex >= 0) {
+            const next = [...body.querySelectorAll('button,input,select')][focusIndex];
+            (next && !next.disabled ? next : close).focus({preventScroll:true});
+        }
         body.scrollTop=scroll;
     }
-    dialog.addEventListener('close',()=>{if(activeDialog===dialog)activeDialog=null;dialog.remove();});
+    dialog.addEventListener('close',()=>{if(activeDialog===dialog)activeDialog=activeNode=null;dialog.remove();});
     document.body.append(dialog);
-    try {render();dialog.showModal();} catch(error) {if(activeDialog===dialog)activeDialog=null;dialog.remove();throw error;}
+    try {render();dialog.showModal();} catch(error) {if(activeDialog===dialog)activeDialog=activeNode=null;dialog.remove();throw error;}
 }

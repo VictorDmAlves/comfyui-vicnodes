@@ -2,18 +2,67 @@
 Copyright (c) 2026 Martin Rizzo (MIT). See THIRD_PARTY_NOTICES.txt and README for adaptations.
 """
 import logging
+import math
+import numbers
+import inspect
+import comfy.model_management
 import torch
 import comfy.sample
 import comfy.samplers
 import comfy.utils
 import comfy.sampler_helpers
 import latent_preview
-from .schedules import bravo_plan, adaptive_plan, bravo_schedule, smart_schedule
+from .schedules import bravo_plan, adaptive_plan, bravo_schedule, smart_schedule, MODES
 
 from .creativity import CREATIVITY, scramble_latent
 
 LOG = logging.getLogger("VicNodes.ZImageSmartSampler")
 UINT64 = (1<<64)-1
+
+def validate_indices(indices, count):
+    if indices is None or len(indices) == 0:
+        return None
+    if len(indices) != count:
+        raise ValueError("Invalid LATENT batch_index length")
+    result = []
+    for i in indices:
+        if isinstance(i, torch.Tensor) and i.ndim == 0:
+            i = i.item()
+        if isinstance(i, bool) or not isinstance(i, numbers.Integral) or i < 0:
+            raise ValueError("LATENT batch_index must contain nonnegative integers")
+        result.append(int(i))
+    # Bound sequential RNG work without changing ordinary index sequences.
+    if max(result) > max(65535, count * 64):
+        raise ValueError("LATENT batch_index exceeds the supported sequential noise range")
+    return result
+
+
+def bounded(name, value, low, high, integer=False):
+    if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(value) or not low <= value <= high or (integer and not isinstance(value, numbers.Integral)):
+        raise ValueError(f"{name} must be {'an integer' if integer else 'a number'} in [{low}, {high}]")
+
+
+def fix_channels(model, x, latent):
+    fn = comfy.sample.fix_empty_latent_channels
+    params = inspect.signature(fn).parameters
+    kwargs = {k: latent[k] for k in ("downscale_ratio_spacial", "downscale_ratio_temporal") if k in params and k in latent}
+    return fn(model, x, **kwargs)
+
+
+def output_latent(latent, x):
+    result = latent.copy()
+    result["samples"] = x
+    result.pop("downscale_ratio_spacial", None)
+    result.pop("downscale_ratio_temporal", None)
+    return result
+
+
+def blend_mask(result, source, mask):
+    m = comfy.sampler_helpers.prepare_mask(mask, source.shape, result.device)
+    if m is None:
+        return result
+    return result * m.to(device=result.device) + source.to(device=result.device) * (1 - m.to(device=result.device))
+
 
 def noise_for(samples, seed, batch_index=None, *, reference=False):
     # Bravo uses upstream global CPU/CUDA RNG seeding; other modes isolate RNG.
@@ -23,11 +72,13 @@ def noise_for(samples, seed, batch_index=None, *, reference=False):
         return torch.randn(shape, dtype=samples.dtype, layout=samples.layout, device="cpu", generator=g)
     if batch_index is None or len(batch_index)==0:
         return draw(samples.shape)
-    indices=[int(i) for i in batch_index]
+    indices=validate_indices(batch_index, samples.shape[0])
     if len(indices)!=samples.shape[0] or min(indices)<0:
         raise ValueError("Invalid LATENT batch_index")
     unique=set(indices); values={}
     for i in range(max(indices)+1):
+        if i % 64 == 0:
+            comfy.model_management.throw_exception_if_processing_interrupted()
         n=draw((1,*samples.shape[1:]))
         if i in unique: values[i]=n
     return torch.cat([values[i] for i in indices],dim=0)
@@ -36,14 +87,38 @@ def validate_sigmas(sigmas):
     if not isinstance(sigmas,torch.Tensor):
         sigmas=torch.tensor(sigmas,dtype=torch.float32)
     sigmas=sigmas.detach().to(device="cpu",dtype=torch.float32)
-    if sigmas.ndim!=1 or sigmas.numel()<2 or not torch.isfinite(sigmas).all() or (sigmas<0).any() or (sigmas[1:]>sigmas[:-1]).any():
-        raise ValueError("SIGMAS must be a finite, nonnegative, descending 1D tensor with at least two values.")
+    if sigmas.ndim!=1 or sigmas.numel()<2 or not torch.isfinite(sigmas).all() or (sigmas<0).any() or (sigmas[1:]>=sigmas[:-1]).any():
+        raise ValueError("SIGMAS must be a finite, nonnegative, strictly descending 1D tensor with at least two values.")
     return sigmas
 
 def sample(model, positive, negative, latent, *, seed, steps, cfg, sampler_name,
            scheduler, denoise, mode, sigma_strength, refinement_bias,
            noise_reinjection, intensity, intensity_bias, add_noise, sampler=None, sigmas=None,
            initial_sample_size="full_size", turbo_creativity="off"):
+    bounded("seed", seed, 0, UINT64, integer=True)
+    bounded("cfg", cfg, 0, 30)
+    if not isinstance(add_noise, bool):
+        raise ValueError("add_noise must be boolean")
+    if sigmas is None:
+        if mode not in MODES:
+            raise ValueError(f"Unknown sampling mode: {mode}")
+        bounded("denoise", denoise, 0, 1)
+        if denoise != 0:
+            bounded("steps", steps, 3, 20, integer=True)
+            if mode != "Native Reference":
+                bounded("noise_reinjection", noise_reinjection, 0, 2)
+            if mode in ("Stage Weighted", "Smooth Warp") or (mode == "Adaptive Refinement" and denoise < .999):
+                bounded("sigma_strength", sigma_strength, 0, 1)
+                bounded("refinement_bias", refinement_bias, -1, 1)
+            if mode in ("Bravo Reference", "Stage Weighted", "Smooth Warp") or (mode == "Adaptive Refinement" and denoise >= .999):
+                bounded("intensity", intensity, -1, 1)
+                bounded("intensity_bias", intensity_bias, -1, 1)
+    if sigmas is not None or denoise != 0:
+        x = latent["samples"]
+        if not isinstance(x, torch.Tensor) or x.ndim != 4 or any(d == 0 for d in x.shape):
+            raise ValueError("Z-Image Smart Sampler requires a nonempty 4D image latent")
+        if add_noise:
+            validate_indices(latent.get("batch_index"), x.shape[0])
     if turbo_creativity not in CREATIVITY:
         raise ValueError(f"Unknown turbo_creativity: {turbo_creativity}")
     if turbo_creativity != "off" and (sigmas is not None or mode in ("Native Reference", "Adaptive Refinement")):
@@ -71,7 +146,7 @@ def sample(model, positive, negative, latent, *, seed, steps, cfg, sampler_name,
     x=latent["samples"]
     if x.ndim!=4:
         raise ValueError("Z-Image Smart Sampler requires a 4D image latent [B,C,H,W].")
-    x=comfy.sample.fix_empty_latent_channels(model,x)
+    x=fix_channels(model,x,latent)
     mask=latent.get("noise_mask"); indices=latent.get("batch_index")
     base_sampler=sampler if sampler is not None else comfy.samplers.sampler_object(sampler_name)
     neg=positive if negative is None else negative
@@ -95,11 +170,8 @@ def sample(model, positive, negative, latent, *, seed, steps, cfg, sampler_name,
     x_out=comfy.sample.sample_custom(model,noise,cfg,base_sampler,schedule,positive,neg,x,
                  noise_mask=mask,callback=preview,disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,seed=seed & UINT64)
     if mask is not None:
-        m=comfy.sampler_helpers.prepare_mask(mask,x.shape,x.device)
-        if m is not None:
-            x_out=x_out*m+x*(1-m)
-    result=latent.copy();result["samples"]=x_out
-    return result
+        x_out=blend_mask(x_out,x,mask)
+    return output_latent(latent,x_out)
 
 
 def sample_bravo(model, positive, negative, latent, *, seed, steps, cfg, sampler_name,
@@ -149,14 +221,14 @@ def sample_bravo(model, positive, negative, latent, *, seed, steps, cfg, sampler
             use_mask=True,batch_indices=indices,fix_empty=True,local_cfg=cfg):
         nonlocal offset
         if fix_empty:
-            value=comfy.sample.fix_empty_latent_channels(model,value)
+            value=fix_channels(model,value,latent if use_mask else {})
         current_mask=mask if use_mask else None
         n=noise_for(value,local_seed,batch_indices,reference=True) if inject and scale!=0 else torch.zeros_like(value,device="cpu")
         if inject:
             if scale!=1.: n.mul_(scale)
             if isinstance(bias,torch.Tensor): n.add_(bias.to(device=n.device))
             elif bias!=0.: n.add_(bias)
-        LOG.info("%s | %s | seed=%s | sigma=%s | noise=%s | shape=%s",mode,label,local_seed & UINT64,
+        LOG.debug("%s | %s | seed=%s | sigma=%s | noise=%s | shape=%s",mode,label,local_seed & UINT64,
                  [round(v,6) for v in schedule.tolist()],inject and scale!=0,tuple(value.shape))
         def callback(step,x0,current,stage_steps):
             preview(offset+step,x0,current,total)
@@ -164,9 +236,7 @@ def sample_bravo(model, positive, negative, latent, *, seed, steps, cfg, sampler
                      noise_mask=current_mask,callback=callback,
                      disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,seed=local_seed & UINT64)
         if current_mask is not None:
-            m=comfy.sampler_helpers.prepare_mask(current_mask,value.shape,value.device)
-            if m is not None:
-                result=result*m+(1.-m)*value
+            result=blend_mask(result,value,current_mask)
         offset+=len(schedule)-1
         return result
 
@@ -187,7 +257,7 @@ def sample_bravo(model, positive, negative, latent, *, seed, steps, cfg, sampler
         # Guard only degenerate probe tensors; the normal path matches upstream.
         initial_bias=torch.nan_to_num(initial_bias,nan=0.)
         del probe,mean,std
-    LOG.info("%s v1.0 | steps=%s | allocation=%s | cfg=%s | denoise=%s | calibration=%s | size=%s | sampler=%s",
+    LOG.info("%s v1.0.1 | steps=%s | allocation=%s | cfg=%s | denoise=%s | calibration=%s | size=%s | sampler=%s",
              mode,steps,[len(s)-1 for s in (raw_a,raw_b,raw_c)],cfg,denoise,calibrate,initial_sample_size,
              "external" if sampler is not None else sampler_name)
     for idx,(stage,schedule,inject) in enumerate(plan):
@@ -217,8 +287,7 @@ def sample_bravo(model, positive, negative, latent, *, seed, steps, cfg, sampler
             inject = True
         x=run({1:"composition/merged",2:"details",3:"refinement"}[stage],x,schedule,local_seed,
               inject=add_noise and inject,scale=scale,bias=stage_bias,fix_empty=stage!=3)
-    result=latent.copy();result["samples"]=x
-    return result
+    return output_latent(latent,x)
 
 
 def sample_adaptive(model, positive, negative, latent, *, seed, steps, cfg, sampler_name,
@@ -232,14 +301,14 @@ def sample_adaptive(model, positive, negative, latent, *, seed, steps, cfg, samp
     x = latent["samples"]
     if x.ndim != 4:
         raise ValueError("Z-Image Smart Sampler requires a 4D image latent [B,C,H,W].")
-    x = comfy.sample.fix_empty_latent_channels(model, x)
+    x = fix_channels(model,x,latent)
     mask, indices = latent.get("noise_mask"), latent.get("batch_index")
     base_sampler = sampler if sampler is not None else comfy.samplers.sampler_object(sampler_name)
     neg = positive if negative is None else negative
     total = sum(len(s)-1 for _,s in plan)
     preview = latent_preview.prepare_callback(model,total)
     offset = 0
-    LOG.info("Adaptive Refinement v1.0 | steps=%s | allocation=%s | denoise=%s | strength=%s | bias=%s | reinjection=%s",
+    LOG.info("Adaptive Refinement v1.0.1 | steps=%s | allocation=%s | denoise=%s | strength=%s | bias=%s | reinjection=%s",
              steps,[len(s)-1 for _,s in plan],denoise,sigma_strength,refinement_bias,noise_reinjection)
     for idx,(label,values) in enumerate(plan):
         schedule = validate_sigmas(values)
@@ -248,17 +317,14 @@ def sample_adaptive(model, positive, negative, latent, *, seed, steps, cfg, samp
         noise = noise_for(x,local_seed,indices) if add_noise else torch.zeros_like(x,device="cpu")
         if idx and scale != 1.:
             noise.mul_(scale)
-        LOG.info("Adaptive Refinement | %s | seed=%s | sigma=%s | noise_scale=%s | shape=%s",
+        LOG.debug("Adaptive Refinement | %s | seed=%s | sigma=%s | noise_scale=%s | shape=%s",
                  label,local_seed,[round(v,6) for v in schedule.tolist()],scale if add_noise else 0.,tuple(x.shape))
         def callback(step,x0,current,stage_steps):
             preview(offset+step,x0,current,total)
         result = comfy.sample.sample_custom(model,noise,cfg,base_sampler,schedule,positive,neg,x,
                     noise_mask=mask,callback=callback,disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,seed=local_seed)
         if mask is not None:
-            m = comfy.sampler_helpers.prepare_mask(mask,x.shape,x.device)
-            if m is not None:
-                result = result*m+x*(1-m)
+            result = blend_mask(result,x,mask)
         x = result
         offset += len(schedule)-1
-    result=latent.copy();result["samples"]=x
-    return result
+    return output_latent(latent,x)

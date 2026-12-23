@@ -24,6 +24,31 @@ MODES = [
 ]
 POSITIONS = ["center", "top", "bottom", "left", "right"]
 
+# Safety ceiling for any newly allocated resized/padded image tensor. Actual
+# intermediate peak memory may be higher because interpolation uses work buffers.
+_MAX_RESIZE_TENSOR_BYTES = 1024 * 1024 * 1024  # 1 GiB
+
+
+def _check_allocation(image: torch.Tensor, width: int, height: int) -> None:
+    """Refuse extreme pixel tensors before asking PyTorch to allocate them."""
+    if width < 1 or height < 1:
+        raise ValueError("VAE Encode (Resize): output dimensions must be positive.")
+    if width > MAX_RESOLUTION or height > MAX_RESOLUTION:
+        raise ValueError(
+            "VAE Encode (Resize): computed width/height exceeds ComfyUI's "
+            f"MAX_RESOLUTION ({MAX_RESOLUTION}). Lower the size or pixel budget."
+        )
+
+    # Includes batch size, channel count, and dtype (float32, float16, ...).
+    estimated_bytes = (
+        image.shape[0] * width * height * image.shape[-1] * image.element_size()
+    )
+    if estimated_bytes > _MAX_RESIZE_TENSOR_BYTES:
+        raise ValueError(
+            "VAE Encode (Resize): requested resized image exceeds the 1 GiB "
+            "single-tensor safety limit. Reduce resolution or batch size."
+        )
+
 
 def _multiple_down(size: int, multiple: int) -> int:
     """Keep size unchanged when multiple is 0/1, else round down."""
@@ -56,6 +81,7 @@ def _position_offsets(extra_x: int, extra_y: int, position: str) -> tuple[int, i
 def _scale(image: torch.Tensor, width: int, height: int, method: str) -> torch.Tensor:
     if image.shape[2] == width and image.shape[1] == height:
         return image
+    _check_allocation(image, width, height)
     return common_upscale(image.movedim(-1, 1), width, height, method, "disabled").movedim(1, -1)
 
 
@@ -84,6 +110,7 @@ def _pad_image(
         raise ValueError("VAE Encode (Resize): invalid border geometry")
     if left == right == top == bottom == 0:
         return image
+    _check_allocation(image, target_w, target_h)
 
     if mode == "pad_edge_pixel":
         return F.pad(image.movedim(-1, 1), (left, right, top, bottom), mode="replicate").movedim(1, -1)
@@ -131,6 +158,8 @@ def _resize_image(
 ) -> torch.Tensor:
     """Return BHWC image, respecting KJNodes' resize mode semantics."""
     _, src_h, src_w, _ = image.shape
+    if src_w < 1 or src_h < 1:
+        raise ValueError("VAE Encode (Resize): pixels must have positive width and height.")
     # A zero dimension means 'auto', including in stretch mode.
     if width == 0 and height == 0:
         box_w, box_h = src_w, src_h
@@ -232,8 +261,12 @@ class VicVAEEncodeResize:
     ):
         if pixels.ndim != 4 or pixels.shape[0] == 0 or pixels.shape[-1] < 3:
             raise ValueError("VAE Encode (Resize): pixels must be a non-empty BHWC IMAGE with RGB channels.")
+        if pixels.shape[1] < 1 or pixels.shape[2] < 1:
+            raise ValueError("VAE Encode (Resize): pixels must have positive width and height.")
         if keep_proportional not in MODES or crop_position not in POSITIONS or upscale_method not in METHODS:
             raise ValueError("VAE Encode (Resize): unknown resize mode, position or interpolation method.")
+        if device not in ("cpu", "gpu"):
+            raise ValueError("VAE Encode (Resize): device must be 'cpu' or 'gpu'.")
 
         # Plan without any device transfer; skip the whole resize if it's a no-op.
         # Do not force the VAE into cpu/gpu; its own device management stays native.

@@ -1,6 +1,9 @@
 """ComfyUI tensor and Pillow image helpers."""
 import json
 import math
+import logging
+import time
+import re
 from pathlib import Path
 import uuid
 
@@ -61,6 +64,8 @@ def tensor_mask(pil):
 
 def load_one(path, mode, factor, tw, th, keep, multiple, interpolation):
     with Image.open(path) as source:
+        if max(source.size) > 32768 or source.width * source.height > 100_000_000:
+            raise ValueError(f"Image and Text Tools: source image too large: {source.size}")
         # First frame/page only, with orientation applied before resize.
         original = ImageOps.exif_transpose(source)
         if 'A' in original.getbands() or 'transparency' in original.info:
@@ -133,11 +138,31 @@ def write_image(path, pil, extension, quality, dpi, optimize, lossless, embed, p
     pil.save(path, format=FORMATS[extension], **options)
 
 
+_last_cleanup = 0
+
 def preview(pil):
-    root = Path(folder_paths.get_temp_directory()) / 'image_text_tools'
+    base = Path(folder_paths.get_temp_directory()).resolve()
+    root = base / 'image_text_tools'
+    if root.resolve() != root:
+        raise PermissionError('Linked preview directory refused')
     root.mkdir(parents=True, exist_ok=True)
+    if root.resolve() != root:
+        raise PermissionError('Linked preview directory refused')
+    # Only remove our UUID previews older than seven days, at most once per hour.
+    global _last_cleanup
+    now = time.time()
+    if now - _last_cleanup > 3600:
+        _last_cleanup = now
+        for old in root.iterdir():
+            try:
+                if re.fullmatch(r'[0-9a-f]{32}\.png', old.name) and not old.is_symlink() and old.is_file() and now - old.stat().st_mtime > 7 * 86400:
+                    old.unlink()
+            except OSError:
+                logging.getLogger(__name__).warning('Could not clean preview %s', old)
+
     name = uuid.uuid4().hex + '.png'
     p = pil.copy()
     p.thumbnail((768, 768), Image.Resampling.LANCZOS)
-    p.save(root / name, format='PNG')
+    with (root / name).open('xb') as out:
+        p.save(out, format='PNG')
     return {'filename': name, 'subfolder': 'image_text_tools', 'type': 'temp'}

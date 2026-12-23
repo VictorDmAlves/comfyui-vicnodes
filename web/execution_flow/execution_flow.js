@@ -88,7 +88,7 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
     // A bypass with no valid upstream connection carries no data.
     function trace(seed) {
         const path = [], seen = new Set();
-        let l = linkAt(graph, seed), wanted = l && inputType(graph, l), bypass = false;
+        let l = linkAt(graph, seed), wanted = l && inputType(graph, l);
         while (l && !seen.has(linkKey(l))) {
             seen.add(linkKey(l)); path.push(l);
             const n = nodeAt(graph, l.origin_id);
@@ -97,13 +97,12 @@ export function buildPlan(graph, activeId, mode = defaults.Mode, previousId = nu
             const smart = isSmartReroute(n);
             const slot = smart ? smartInputSlot(n, l.origin_slot) : isBypass(n) ? bypassSlot(n, l.origin_slot, wanted) : 0;
             // A disconnected/cyclic Smart Reroute channel must not animate an unresolved path.
-            if (smart) { bypass = true; }
-            else if (isBypass(n)) { bypass = true; wanted = n.inputs?.[slot]?.type; }
+            if (!smart && isBypass(n)) wanted = n.inputs?.[slot]?.type;
             const incoming = slot < 0 ? null : n.inputs?.[slot]?.link;
             l = incoming == null ? null : linkAt(graph, incoming);
         }
-        // Preserve legacy Reroute-only handling for incomplete/cyclic graphs.
-        return { path: bypass ? [] : path, source: null };
+        // Do not animate unresolved or cyclic paths.
+        return { path: [], source: null };
     }
     function addPath(path, kind) {
         for (const l of path) add(l, kind);
@@ -199,7 +198,7 @@ const tooltips = {
 const setting = (key, name, type, extra = {}) => ({
     id: PREFIX + key, name, category: ["VicNodes", "Execution Flow", name], type,
     defaultValue: defaults[key], tooltip: tooltips[key], ...extra,
-    onChange(value) { options[key] = value ?? defaults[key]; invalidate(); wake(); }
+    onChange(value) { options[key] = normalize(key, value); invalidate(); wake(); }
 });
 const combo = (key, name, values) => setting(key, name, "combo", { options: values });
 const settings = [setting("Enabled", "Enable Execution Flow", "boolean"),
@@ -217,26 +216,33 @@ const settings = [setting("Enabled", "Enable Execution Flow", "boolean"),
     setting("SmartThrough", "Animate Through Smart Reroute", "boolean"),
     setting("SmartLabels", "Highlight Smart Reroute Labels", "boolean")];
 
+function normalize(key, value) {
+    const def = defaults[key], spec = settings.find(s => s.id === PREFIX + key);
+    if (typeof def === "boolean") return typeof value === "boolean" ? value : value === "true" ? true : value === "false" ? false : def;
+    if (spec?.options) return spec.options.includes(String(value)) ? String(value) : def;
+    if (typeof def === "number") return value == null || value === "" || typeof value === "boolean" ? def : Math.max(spec.attrs.min, Math.min(spec.attrs.max, safeNum(value, def)));
+    return def;
+}
 let installed = false, activeId = null, promptId = null, owner = null, previousId = null, previousUntil = 0;
-let raf = 0, lastFrame = 0, animationTime = 0, graphEpoch = 0, cache = null, warned = false;
+let raf = 0, lastFrame = 0, animationTime = 0, graphEpoch = 0, cache = null, resumeTimer = 0;
 const jobs = new Map(), finished = new Set();
 const canvases = new WeakSet();
-const warn = e => { if (!warned) { warned = true; console.warn("[Execution Flow] Visual overlay unavailable:", e); } };
+const warnings = new Set();
+const warn = e => { const key = String(e?.message ?? e); if (warnings.size < 16 && !warnings.has(key)) { warnings.add(key); console.warn("[Execution Flow] Visual overlay unavailable:", e); } };
 function workflowIdentity() {
     const wf = app.extensionManager?.workflow?.activeWorkflow ?? app.workflowManager?.activeWorkflow;
     const root = app.rootGraph ?? app.graph ?? app.canvas?.graph;
     const token = wf?.instanceId ?? wf?.path ?? wf?.id;
-    return { token: token == null ? null : String(token), graphId: id(root?.id), epoch: graphEpoch, root };
+    return { token: token == null ? null : String(token), graphId: id(root?.id), epoch: graphEpoch, root: root && typeof WeakRef === "function" ? new WeakRef(root) : { deref: () => root } };
 }
 function matchesOwner() {
     if (!owner) return false;
     const now = workflowIdentity();
     if (owner.token != null && now.token != null) return owner.token === now.token && owner.graphId === now.graphId;
-    if (owner.graphId != null && now.graphId != null) return owner.graphId === now.graphId && (owner.epoch === now.epoch || owner.root !== now.root);
-    return owner.root === now.root && owner.epoch === now.epoch;
+    return owner.root.deref() != null && owner.root.deref() === now.root.deref() && owner.epoch === now.epoch;
 }
 function currentGraph(canvas) { return canvas?.graph; }
-function visibleExecution(canvas) { return options.Enabled && activeId != null && matchesOwner() && currentGraph(canvas) === (app.rootGraph ?? app.graph ?? canvas.graph); }
+function visibleExecution(canvas) { return !!canvas && options.Enabled && activeId != null && matchesOwner() && currentGraph(canvas) === (app.rootGraph ?? app.graph ?? canvas.graph); }
 function invalidate() { cache = null; }
 function dirty(canvas = app.canvas) { canvas?.setDirty?.(true, true); }
 function getPlan(canvas) {
@@ -251,7 +257,7 @@ function getPlan(canvas) {
 }
 function tick(now) {
     raf = 0;
-    if (!options.Enabled || activeId == null || document.hidden) return;
+    if (!visibleExecution(app.canvas) || document.hidden) { wake(); return; }
     const canvas = app.canvas;
     if (canvas) {
         installCanvas(canvas);
@@ -264,9 +270,15 @@ function tick(now) {
     raf = requestAnimationFrame(tick);
 }
 function wake() {
-    if (!options.Enabled || activeId == null || document.hidden) {
+    if (resumeTimer) clearTimeout(resumeTimer);
+    resumeTimer = 0;
+    if (!visibleExecution(app.canvas) || document.hidden) {
         if (raf) cancelAnimationFrame(raf);
-        raf = 0; dirty(); return;
+        raf = 0; dirty();
+        // Low-frequency fallback for tab switches without a public event.
+        if (options.Enabled && activeId != null && owner && !document.hidden)
+            resumeTimer = setTimeout(wake, 250);
+        return;
     }
     if (!raf) raf = requestAnimationFrame(tick);
     dirty();
@@ -305,12 +317,14 @@ function patchQueue() {
     if (typeof api.queuePrompt !== "function") return;
     const original = api.queuePrompt;
     api.queuePrompt = function (...args) {
-        const identity = workflowIdentity();
+        let identity;
+        try { identity = workflowIdentity(); } catch (e) { warn(e); }
         const result = original.apply(this, args);
         return Promise.resolve(result).then(response => {
             try {
                 const key = jobOf(response);
-                if (key && !finished.has(key)) {
+                if (key && identity && !finished.has(key)) {
+                    for (const [k, v] of jobs) if (!v.token && !v.root.deref()) jobs.delete(k);
                     jobs.set(key, identity);
                     while (jobs.size > 256) jobs.delete(jobs.keys().next().value);
                     if (promptId === key) { owner = identity; invalidate(); wake(); }
@@ -399,8 +413,10 @@ function captureSmartChannels(canvas, plan, captured) {
 }
 function highlightSmartLabel(canvas, ctx, entry, data, color, intensity, fade, time) {
     if (!options.SmartLabels || canvas.low_quality || (canvas.ds?.scale ?? 1) < .5) return;
-    const n = data.node, label = n.getVicRerouteDisplayLabel?.(entry.outputSlot);
-    if (!label?.trim()) return;
+    const n = data.node;
+    if (n.vicIsVertical?.() === true) return;
+    const label = n.getVicRerouteDisplayLabel?.(entry.outputSlot);
+    if (typeof label !== "string" || !label.trim()) return;
     const x = data.a[0] + 10, y = data.a[1], right = data.b[0] - 6;
     ctx.font = canvas.inner_text_font || "14px sans-serif";
     const w = Math.min(ctx.measureText(label).width, right-x);
@@ -414,14 +430,21 @@ function highlightSmartLabel(canvas, ctx, entry, data, color, intensity, fade, t
     ctx.moveTo(x, y+8); ctx.lineTo(x+w, y+8); ctx.stroke();
 }
 function drawSegments(canvas, ctx, plan, captured, onlyNode = null) {
-    const offsets = new Map(), seen = new Set();
+    const offsets = captured.offsets ??= new Map();
     function offset(k) {
-        if (offsets.has(k)) return offsets.get(k);
-        if (seen.has(k)) return 0;
-        seen.add(k);
-        const prev = plan.segments.get(k)?.previous;
-        const v = prev ? offset(prev) + (captured.get(prev)?.length ?? 0) : 0;
-        seen.delete(k); offsets.set(k, v); return v;
+        const chain = [], seen = new Set();
+        let cursor = k;
+        while (cursor && !offsets.has(cursor) && !seen.has(cursor)) {
+            seen.add(cursor); chain.push(cursor);
+            cursor = plan.segments.get(cursor)?.previous;
+        }
+        let value = offsets.get(cursor) ?? 0;
+        while (chain.length) {
+            const key = chain.pop(), prev = plan.segments.get(key)?.previous;
+            value += prev ? captured.get(prev)?.length ?? 0 : 0;
+            offsets.set(key, value);
+        }
+        return offsets.get(k) ?? 0;
     }
     const scale = Math.max(.1, canvas.ds?.scale ?? 1);
     const intensity = Math.max(.1, Math.min(1, safeNum(options.Intensity, defaults.Intensity)/100));
@@ -515,7 +538,7 @@ function installCanvas(canvas) {
         if (!capture || !plan) return result;
         try {
             const [,a,b,link,skip,flow,,start,end,meta] = args;
-            if (!link || skip || flow || meta?.disabled || !point(a) || !point(b)) return result;
+            if (!link || typeof link !== "object" || link.id == null || skip || flow || meta?.disabled || !point(a) || !point(b)) return result;
             const key = meta?.reroute ? routeKey(meta.reroute) : linkKey(link);
             if (!plan.segments.has(key) || capture.has(key)) return result;
             const native = meta?.reroute?.path ?? (!meta?.reroute ? link.path : null);
@@ -542,14 +565,14 @@ function installCanvas(canvas) {
     };
     const fg = canvas.onDrawForeground;
     canvas.onDrawForeground = function (ctx,...args) {
-        const result = fg?.call(this,ctx,...args);
+        const result = typeof fg === "function" ? fg.call(this,ctx,...args) : undefined;
         try { if (options.Nodes || options.Slots) { const p = getPlan(canvas); if (p) drawSlots(canvas,ctx,p); } } catch (e) { warn(e); }
         return result;
     };
 }
 function readSettings() {
     for (const key of Object.keys(defaults)) {
-        try { options[key] = app.extensionManager?.setting?.get(PREFIX+key) ?? defaults[key]; } catch { options[key] = defaults[key]; }
+        try { options[key] = normalize(key, app.extensionManager?.setting?.get(PREFIX+key)); } catch { options[key] = defaults[key]; }
     }
 }
 app.registerExtension({
@@ -568,7 +591,8 @@ app.registerExtension({
         api.addEventListener("executing",onExecuting);
         for (const e of ["execution_success","execution_error","execution_interrupted"]) api.addEventListener(e,onEnd);
         api.addEventListener("reconnecting",reset);
+        api.addEventListener("reconnected",reset);
         document.addEventListener("visibilitychange",wake);
     },
-    afterConfigureGraph() { graphEpoch++; invalidate(); installCanvas(app.canvas); dirty(); }
+    afterConfigureGraph() { graphEpoch++; invalidate(); installCanvas(app.canvas); wake(); }
 });

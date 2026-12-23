@@ -1,4 +1,4 @@
-"""Visual Compare integration for VicNodes (standalone v1.0.0)."""
+"""Visual Compare v1.0.1 integration for VicNodes."""
 
 from .visual_compare import VisualCompare
 

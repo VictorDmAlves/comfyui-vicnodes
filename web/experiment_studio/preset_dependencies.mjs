@@ -12,6 +12,21 @@
 const PRIMITIVE = value => (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string' || typeof value === 'boolean';
 const PRESET_NAME = /(?:^|_)(?:preset|profile)(?:$|_)/i;
 
+/** Refuse common asynchronous preset callbacks *before* invoking them.
+ * Rejecting a returned Promise afterwards is too late: it may mutate the live
+ * graph after the snapshot has been restored. This guard is deliberately
+ * conservative, and cannot prove that arbitrary third-party callbacks are
+ * side-effect free (e.g. asynchronous work hidden inside a helper function).
+ */
+export function isPotentiallyAsyncWidgetHandler(handler) {
+  if (typeof handler !== 'function') return false;
+  if (handler.constructor?.name==='AsyncFunction' || handler.constructor?.name==='AsyncGeneratorFunction') return true;
+  let source='';
+  try {source=Function.prototype.toString.call(handler);} catch (_) {return true;}
+  return /\b(?:setTimeout|setInterval|requestAnimationFrame|queueMicrotask|fetch|Promise)\b|\.then\s*\(|\bawait\b/.test(source);
+}
+
+
 function replaceProperties(obj, copy) {
   if (!obj || !copy) return;
   for (const key of Object.keys(obj)) if (!Object.hasOwn(copy,key)) delete obj[key];
@@ -34,6 +49,9 @@ export function inspectWidgetEffects(node, apiInputs, setting, {canvas=null}={})
   if (!callback && !changedHandler) {
     return {changes:[], warning:`${setting.inputName} has no synchronous widget callback; other fields cannot be inferred.`};
   }
+  if ([callback,changedHandler].some(isPotentiallyAsyncWidgetHandler)) {
+    return {changes:[], warning:'Preset callback may perform asynchronous work; inspection was skipped to protect Workflow widgets.'};
+  }
   // Primitive snapshots only: callbacks sometimes update .value in place.
   const before = widgets.map(w => ({widget:w, value:w.value, disabled:w.disabled}));
   const originalProps = node.properties && typeof node.properties === 'object'
@@ -45,11 +63,15 @@ export function inspectWidgetEffects(node, apiInputs, setting, {canvas=null}={})
     // often apply the presets, and onWidgetChanged may be the extension hook.
     const result = callback?.call(active,setting.value,canvas,node,[0,0],undefined);
     if (result && typeof result.then === 'function') {
-      return {changes:[], warning:'Asynchronous widget callback is not supported for automatic preset capture.'};
+      // Unrecognizable thenables are not synchronously inspectable. Consume
+      // rejections to avoid an unhandled Promise from this probe.
+      Promise.resolve(result).catch(()=>{});
+      return {changes:[], warning:'Widget callback returned asynchronous work; effects cannot be inspected safely.'};
     }
     const changed = changedHandler?.call(node,setting.inputName,setting.value,originalValue,active);
     if (changed && typeof changed.then === 'function') {
-      return {changes:[], warning:'Asynchronous onWidgetChanged is not supported for automatic preset capture.'};
+      Promise.resolve(changed).catch(()=>{});
+      return {changes:[], warning:'onWidgetChanged returned asynchronous work; effects cannot be inspected safely.'};
     }
     const out=[];
     for (const {widget, value:oldValue} of before) {

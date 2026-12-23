@@ -14,8 +14,21 @@ The module **does not perform AI upscaling itself**. Your chosen upscaler proces
 
 ## Latest release
 
+### 1.0.1
+- Improved memory safety with preventive allocation checks to reduce excessive RAM and VRAM usage.
+- Strengthened tile_info validation to detect invalid dimensions, coordinates, tile indices, and reconstruction metadata.
+- Expanded automated tests, including memory limits, malformed metadata, and optional native ComfyUI resize integration.
+- Removed obsolete experimental labeling and unused imports.
+- Updated documentation with tile size, resolution, and overlap limits.
+- Preserved full backward compatibility with v1.0.0, including node IDs, inputs, outputs, default settings, and existing Workflows.
+
 ### 1.0
-- Initial commit.
+- Initial stable release of Smart Tile Upscaler for VicNodes.
+- Added Smart Tile | Prepare and Smart Tile | Reassemble.
+- Added configurable image scaling, tile grids, overlap, and automatic reconstruction.
+- Added four clean, individual tile preview modes.
+- Added feather, cosine, legacy, and hard blending.
+- Designed for independent tile processing with external upscalers such as SeedVR2.
 
 ## Nodes
 
@@ -96,6 +109,8 @@ All four modes display **clean images without drawn grid lines**. With a `4 × 4
 
 The `overlap` value refers to the **base tile size**, not the final intersection width. Neighboring tiles expand toward each other, so their shared area can be larger than the entered fraction.
 
+The effective overlap is limited to half the smallest base tile dimension on each axis. Additional `overlap_x` and `overlap_y` values are included in this calculation, but cannot exceed the effective limit. This prevents excessively expanded tile regions.
+
 ## Smart Tile | Reassemble
 
 Reassemble reads `tile_info`, returns processed tiles to their recorded coordinates, and combines the overlapping regions. No separate tile count or overlap configuration is needed in this node.
@@ -118,6 +133,8 @@ For comparisons with an existing ComfyUI Essentials tiling Workflow, try **`Esse
 - **Memory usage scales with tile count and image size.** A maximum of 256 tiles across all input images is enforced. Previewing many full-resolution tiles can also use considerable memory.
 - **RGBA support depends on the processor.** The Smart Tile pipeline can handle RGBA inputs, but you should verify channel handling in the external upscaler.
 - **Blending reduces visible seams; it cannot guarantee identical details** when an external model produces inconsistent content across adjacent tiles.
+- **Minimum tile size:** Each tile must be at least 16 × 16 pixels after `tile_scale` is applied. Smaller tiles are rejected before processing.
+- **Prepared canvas limit:** Prepare rejects resized canvases larger than 256 megapixels. This is a basic safety limit, not a guarantee that the image will fit in available RAM or VRAM.
 
 ## Sources and credits
 

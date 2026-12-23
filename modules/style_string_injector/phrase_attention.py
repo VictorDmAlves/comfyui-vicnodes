@@ -44,6 +44,26 @@ class WeightedSpan:
 
 def parse_phrases(text: str) -> tuple[str, tuple[WeightedSpan, ...]]:
     """Strip flat annotations and track exact offsets, not fuzzy phrase searches."""
+    # Detect weighted annotations inside another group *before* stripping
+    # their markers.  Otherwise an inner annotation can be consumed while
+    # leaving its outer parentheses behind (e.g. (very (eyes:1.5))).
+    # Escaped parentheses are literal and do not change nesting depth.
+    depth = 0
+    escaped = False
+    for index, char in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "(":
+            if depth > 0 and WEIGHT_MARKER.match(text, index):
+                raise ValueError("Style String Injector: nested phrase weights are not supported.")
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+
     out = []
     spans = []
     cursor = 0
@@ -298,6 +318,18 @@ def _make_krea_override(row_weights, prior_override, block_count):
             raise RuntimeError("Krea 2 Phrase Attention: sampled conditioning differs from weighted prompt; patch aborted.")
         if q.ndim != 4 or k.ndim != 4 or v.ndim != 4 or q.shape[-1] != k.shape[-1]:
             raise RuntimeError("Krea 2 Phrase Attention: unsupported attention head layout.")
+        # ComfyUI samplers label each CFG chunk (0=positive, 1=negative).
+        # A missing label must never silently turn into an all-batch patch.
+        co = opts.get("cond_or_uncond")
+        if not isinstance(co, (list, tuple)) or not co or k.shape[0] % len(co):
+            raise RuntimeError(
+                "Krea 2 Phrase Attention: cannot identify positive CFG rows "
+                "(missing or invalid cond_or_uncond). Disable Phrase Weighting "
+                "or use a compatible ComfyUI sampler."
+            )
+        if any(type(kind) is not int or kind not in (0, 1) for kind in co):
+            raise RuntimeError("Krea 2 Phrase Attention: unsupported cond_or_uncond values.")
+        row_size = k.shape[0] // len(co)
         text_args = dict(kwargs)
         img_args = dict(kwargs)
         mask = kwargs.get("mask")
@@ -318,16 +350,9 @@ def _make_krea_override(row_weights, prior_override, block_count):
         ke = torch.zeros((*k.shape[:-1], added), dtype=k.dtype, device=k.device)
         ve = torch.zeros((*v.shape[:-1], added), dtype=v.dtype, device=v.device)
         bias_tensor = torch.tensor(biases, device=k.device, dtype=k.dtype)
-        co = opts.get("cond_or_uncond")
-        if co is not None:
-            if not co or k.shape[0] % len(co):
-                raise RuntimeError("Krea 2 Phrase Attention: cannot split positive and negative CFG rows.")
-            row_size = k.shape[0] // len(co)
-            for i, kind in enumerate(co):
-                if kind == 0:
-                    ke[i * row_size:(i + 1) * row_size, :, :length, 0] = bias_tensor / (orig_dim ** -0.5)
-        else:
-            ke[..., :length, 0] = bias_tensor / (orig_dim ** -0.5)
+        for i, kind in enumerate(co):
+            if kind == 0:
+                ke[i * row_size:(i + 1) * row_size, :, :length, 0] = bias_tensor / (orig_dim ** -0.5)
         img_args["scale"] = orig_dim ** -0.5
         result = call(original, torch.cat((qi, qe), dim=-1), torch.cat((k, ke), dim=-1),
                       torch.cat((v, ve), dim=-1), heads, *args, **img_args)

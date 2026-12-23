@@ -1,11 +1,18 @@
 import {
   displayEndForAxis, distancesFromDisplayPoint, graphToScreen, screenToGraph,
-} from './follow_engine.mjs';
-import { getConfig, patchConfig } from './follow_position.mjs';
+} from './follow_engine.mjs?v=1.0.1-hotfix.1';
+import { getConfig, patchConfig } from './follow_position.mjs?v=1.0.1-hotfix.1';
 
 let host;
 let svg;
 let dragState = null;
+let refreshCallback = null;
+let lastRenderKey = '';
+let lastRenderNodes = [];
+
+export function setOverlayRefreshCallback(callback) {
+  refreshCallback = callback;
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -60,6 +67,7 @@ function onDragMove(event) {
       restoreToOrigin: false, resetStateAfter: false,
     });
   }
+  refreshCallback?.();
   event.preventDefault();
   event.stopPropagation();
 }
@@ -104,6 +112,8 @@ function addHandle(center, node, canvas, axis) {
 
 export function hideOverlay() {
   if (host) host.style.display = 'none';
+  lastRenderKey = '';
+  lastRenderNodes = [];
   if (dragState) stopDrag();
 }
 
@@ -119,6 +129,19 @@ export function updateOverlay(canvas, nodes) {
   createOverlay();
   const rect = canvas.canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) { hideOverlay(); return; }
+  const key = JSON.stringify([
+    rect.left, rect.top, rect.width, rect.height,
+    canvas.ds.offset?.[0], canvas.ds.offset?.[1], canvas.ds.scale,
+    ...active.map((node) => {
+      const cfg = getConfig(node);
+      return [node.id, node.size?.[0], node.size?.[1], cfg.origin,
+        cfg.mode, cfg.directionX, cfg.directionY, cfg.distanceX, cfg.distanceY];
+    }),
+  ]);
+  if (key === lastRenderKey && active.length === lastRenderNodes.length
+    && active.every((node, index) => node === lastRenderNodes[index])) return;
+  lastRenderKey = key;
+  lastRenderNodes = [...active];
   host.style.display = 'block';
   host.style.left = `${rect.left}px`;
   host.style.top = `${rect.top}px`;

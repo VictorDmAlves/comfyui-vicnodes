@@ -12,6 +12,13 @@ Experiment Studio is a **VicNodes** module for running controlled parameter comp
 
 ## Latest release
 
+### 1.3.0
+- Added Multi-Level Nested Axes, allowing dependent parameters to follow other Nested axes across multiple levels.
+- Improved branch resolution with explicit ancestor-path tracking, preventing unintended combinations.
+- Preserved Workflow defaults through Keep original without activating deeper dependencies.
+- Added ancestry indicators and confirmation when removing axes with dependent branches.
+- Maintained compatibility with existing experiments, seed modes, and XY Plot exports.
+
 ### 1.2.3
 - Added dependencies on earlier Nested axes for hierarchies beyond a single level, within the existing 12-axis limit.
 - Scoped child conditions to explicit ancestor paths; Keep original does not activate deeper axes.
@@ -110,6 +117,9 @@ Advanced settings are collapsed by default and include:
 - **Pause** and **Stop** take effect after the current run. An interrupted experiment is not automatically resumed after restarting the browser.
 - Model unload requests use ComfyUI's global unload behavior; they are not limited to the previous UNET. **Auto** is recommended unless extra memory management is needed.
 - **Clear Results** clears the editor results and the node's displayed preview; it does not delete images already saved on disk.
+- **XY Plot export limits:** Very large matrices may exceed browser Canvas limits. The exporter stops with an error instead of attempting an excessively large image. Select fewer combinations or distribute results across both axes when needed.
+- **Prompt information:** Prompt extraction is best-effort and depends on accessible conditioning inputs. Long prompts may be shortened in the exported PNG to preserve a compact layout.
+- **PNG metadata:** Saved images follow ComfyUI's metadata settings. When metadata is enabled, generated PNGs may contain the prompt and Workflow information.
 
 ## Sources
 

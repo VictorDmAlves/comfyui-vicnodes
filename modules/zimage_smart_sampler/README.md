@@ -12,6 +12,15 @@
 
 ## Latest release
 
+### 1.0.1
+- Improved backend parameter validation and external SIGMAS handling.
+- Added defensive batch index validation and interruption checks during noise generation.
+- Improved mask device compatibility and modern LATENT metadata handling.
+- Hardened legacy Workflow migration and preset callbacks.
+- Added numerical stability checks to Turbo Creativity.
+- Reduced verbose sampling logs during batch generation and experiments.
+- Preserved all sampling algorithms, presets, node identifiers, widget order, and existing creativity options.
+
 ### 1.0
 - Initial commit.
 
@@ -148,7 +157,7 @@ Creativity is supported by Bravo Reference, Stage Weighted, and Smooth Warp at f
 | `add_noise` | true | Enables explicit initial and inter-stage noise. Stochastic samplers may still generate internal noise. |
 | `turbo_creativity` | off | Optional composition scrambling and coherence refinement. |
 
-**Optional inputs:** `sampler` (SAMPLER) overrides the sampler selector for every stage. `sigmas` (SIGMAS) overrides internal mode, steps, scheduler, and denoise, using a single native sampling call without creativity. External sigmas must be finite, nonnegative, and descending.
+**Optional inputs:** `sampler` (SAMPLER) overrides the sampler selector for every stage. `sigmas` (SIGMAS) overrides internal mode, steps, scheduler, and denoise, using a single native sampling call without creativity. External sigmas must be finite, nonnegative, and strictly descending, with at least two values. Repeated sigma values are rejected.
 
 ## Experiments
 
@@ -180,7 +189,7 @@ The preferred first-pass images from R005 and R009 were upscaled, encoded, and s
 
 ![Native, Bravo, and Adaptive Refinement comparison](./images/reinjection.png)
 
-Native Reference and Adaptive Refinement without reinjection retained a more pronounced texture. Bravo Reference appeared noticeably softer in this particular test. Adaptive Refinement at reinjection 0.5 and 1.0 offered a preferred balance between texture and finish. The Refinement preset retains 1.0 as the default advanced setting.
+Native Reference and Adaptive Refinement without reinjection retained a more pronounced texture. Bravo Reference appeared noticeably softer in this particular test. Adaptive Refinement at reinjection 0.5 and 1.0 offered a preferred balance between texture and finish. The default `noise_reinjection` value is 1.0. Selecting the Refinement preset does not reset this advanced control.
 
 The same denoise value does not imply identical initial sigmas or an identical effective transformation across modes. This test does not establish that Adaptive Refinement is universally better than native sampling.
 
@@ -195,12 +204,16 @@ All five options were compared using Smooth Warp at strength 1.0 and bias 0.0. F
 ## Technical Notes
 
 - Built on ComfyUI's native sampling APIs and PyTorch; no extra Python dependencies.
+- Euler is the primary validated sampler for the custom multi-stage modes. Other native or external samplers may behave differently with custom sigma schedules, stage transitions, and noise reinjection.
 - Uses the same Bravo engine for Stage Weighted and Smooth Warp. The first composition boundary changes only when supported creativity is enabled.
 - At CFG 1.0, Bravo-family modes mirror the upstream positive-as-negative conditioning behavior. Native and partial-denoise Adaptive Refinement preserve the supplied negative conditioning (when provided).
 - No AuraFlow shift override is applied. Keep model sampling settings identical for comparisons.
 - Calibration is separate from output resolution; full_size is the default. At intensity 0, intensity_bias -0.30 disables the calibration probe.
 - Retains latent metadata and batch indices. Mask handling is implemented, but real-world inpainting and larger batches require further testing.
 - Optimized for Z-Image Turbo; Z-Image Base has not been validated. General-purpose frequency-specific noise injection and per-stage prompt inputs are not included.
+- Designed for 4D image latents `[B, C, H, W]`. Video latents and other non-image latent formats are not supported.
+- Batch indices must be nonnegative integers. Exceptionally large indices are rejected to prevent excessive sequential noise generation.
+- Turbo Creativity validates latent values to prevent non-finite results from propagating through the scrambling process.
 
 ## Sources
 

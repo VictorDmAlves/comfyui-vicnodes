@@ -12,6 +12,16 @@ Video Tools is a **VicNodes module** with four nodes for video timing, loading, 
 
 ## Latest release
 
+### 1.0.1
+- Fixed Video Load memory calculations to account for RGB tensors, masks, and temporary frame buffers.
+- Added independent memory safeguards for audio decoding.
+- Added FFprobe media validation, configurable upload limits, and safer concurrent file handling.
+- Improved process timeouts, interruption handling, error reporting, and resource cleanup.
+- Fixed rounding inconsistencies between the frontend preview and Python backend.
+- Video exports are now preserved when optional PNG snapshot generation fails.
+- Added atomic filename reservations to prevent collisions during concurrent executions.
+- Updated context-menu integration using the official ComfyUI extension API, with legacy compatibility support.
+
 ### 1.0
 - Initial commit.
 
@@ -79,6 +89,10 @@ Use **Upload Video** to select a clip from ComfyUI's input folder or upload a ne
 | `resize_mode` | `Fit` preserves aspect ratio inside the requested size; `Stretch` fills it; `Crop` fills then center-crops. |
 | `skip_first_frames` / `select_every_nth` | Skip initial frames or keep every Nth frame. The reported output FPS accounts for frame selection. |
 | `frame_load_cap` / `max_memory_mb` | Limit the returned frames and IMAGE-batch memory. `frame_load_cap = 0` does not disable the memory safety limit. |
+
+> **Memory usage:** `max_memory_mb` controls the frame-loading budget, not total peak RAM usage. Additional allocations for IMAGE batches, masks, decoded frames, audio, and temporary buffers can increase memory consumption. For long or high-resolution videos, use a shorter duration, lower resolution, or explicit frame cap.
+
+> **Uploads:** Uploaded videos are stored in ComfyUI's `input` directory. Files are checked for supported extensions during upload and processed by FFmpeg when loaded. Remove unused clips manually to free disk space.
 
 When present, audio is returned separately as `AUDIO`; otherwise an empty waveform is returned. `images` is an RGB float32 batch and `mask` is an opaque zero mask. For long or high-resolution videos, set a reasonable frame cap to manage RAM use.
 

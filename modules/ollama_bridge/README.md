@@ -1,6 +1,6 @@
 <div align="center">
 
-# Ollama Bridge (Local)
+# Ollama Bridge
 **Local text and vision analysis with Ollama, integrated into VicNodes.**
 
 ![Ollama Bridge Workflow](./images/main.png)
@@ -12,6 +12,13 @@
 The plugin works with locally hosted Ollama models and requires no cloud account or API key. It uses libraries already included in a typical ComfyUI installation (`aiohttp`, `Pillow`, and PyTorch).
 
 ## Latest release
+
+### 1.0.6
+- Improved frontend stability by preventing duplicate Workflow serialization patches during node registration.
+- Preserved compatibility with existing Workflows, including those created with older versions of the plugin.
+- Updated the main Workflow screenshot to reflect the current node interface.
+- Added frontend regression tests to verify consistent behavior during repeated node registration.
+- Preserved all existing node parameters, default values, and functionality without changes to the Ollama processing logic.
 
 ### 1.0.5
 - Removed automatic Ollama model scanning during ComfyUI startup, improving initialization performance.
@@ -34,9 +41,13 @@ An example [Workflow](./workflow/) is included in this module.
 
 ## Refreshing models
 
-**Ollama Bridge does not scan for models at startup.** After starting ComfyUI, or after installing or removing a model, use **Edit > Ollama: Refresh Models**. The command refreshes model choices in open Ollama nodes and the defaults for newly created nodes, without restarting ComfyUI.
+Ollama Bridge does not scan for models at startup. After starting ComfyUI, or after installing or removing a model, use `Edit > Ollama: Refresh Models`.
 
-The **`R` shortcut / Refresh Node Definitions** does not query Ollama. Existing workflows retain their saved model selections, even before the first manual refresh of a new session. The menu command can check both the default Ollama server and other Ollama URLs configured in open Ollama nodes.
+The command refreshes available model choices for Ollama nodes in the currently active Workflow and updates the default model list used when creating new nodes.
+
+If you use different Ollama servers across multiple Workflows, open the corresponding Workflow and run the command again to refresh its configured server.
+
+The `R shortcut / Refresh Node Definitions` does not query Ollama. Saved Workflows retain their selected model names, even before the first manual refresh of a new session.
 
 ## Usage
 

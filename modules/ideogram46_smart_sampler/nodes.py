@@ -1,4 +1,4 @@
-"""Ideogram 4.6 Smart Sampler v1.0 - Smart schedules and native reference conditioning."""
+"""Ideogram 4.6 Smart Sampler v1.0.2 - Smart schedules and native reference conditioning."""
 import logging
 import math
 import torch
@@ -11,8 +11,8 @@ PRESETS = ["Native 12", "Fast 8", "Extended 16", "Custom"]
 
 
 def resolution(model, latent):
-    samples = latent["samples"]
-    if samples.ndim != 4 or samples.shape[1] != 128:
+    samples = latent.get("samples") if isinstance(latent, dict) else None
+    if not isinstance(samples, torch.Tensor) or samples.ndim != 4 or samples.shape[1] != 128 or any(d == 0 for d in samples.shape):
         raise ValueError("Ideogram 4.6 requires a 4D, 128-channel Flux2-format latent. Use Empty Flux 2 Latent or the native VAE Encode.")
     fmt = model.get_model_object("latent_format")
     ratio = getattr(fmt, "spacial_downscale_ratio", 16)
@@ -24,20 +24,28 @@ def resolution(model, latent):
 def internal_sigmas(model, scheduler, steps, denoise, width, height, mu, std, alpha):
     if denoise == 0:
         return torch.empty(0, dtype=torch.float32)
-    total = int(steps / denoise)
-    if total > 100000:
+    expanded = steps / denoise
+    if not math.isfinite(expanded) or expanded >= 100001:
         raise ValueError("Internal schedule exceeds 100000 steps; increase denoise or reduce steps.")
+    total = int(expanded)
     if scheduler == NATIVE:
-        from comfy_extras.nodes_ideogram4 import ideogram4_sigmas
+        try:
+            from comfy_extras.nodes_ideogram4 import ideogram4_sigmas
+        except ImportError as exc:
+            raise ImportError("Ideogram 4.6 Smart Sampler requires ComfyUI with native Ideogram 4.6 scheduler support.") from exc
         full = ideogram4_sigmas(total, width, height, mu, std, alpha)
     else:
         full = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, total)
     return full[-(steps + 1):].cpu()
 
 
-def validate_sigmas(sigmas):
+def validate_sigmas(sigmas, *, allow_empty=False):
     if not isinstance(sigmas, torch.Tensor) or sigmas.ndim != 1:
         raise ValueError("SIGMAS must be a one-dimensional tensor.")
+    if not sigmas.is_floating_point():
+        raise ValueError("SIGMAS must use a real floating-point dtype.")
+    if len(sigmas) < 2 and not (allow_empty and len(sigmas) == 0):
+        raise ValueError("SIGMAS must contain at least two values.")
     if not torch.isfinite(sigmas).all() or (sigmas < 0).any():
         raise ValueError("SIGMAS must be finite and nonnegative.")
     if len(sigmas) > 1 and (sigmas[1:] > sigmas[:-1]).any():
@@ -45,7 +53,7 @@ def validate_sigmas(sigmas):
     return sigmas
 
 
-def warp_sigmas(sigmas, mode, strength, denoise=1.0):
+def warp_sigmas(sigmas, mode, strength):
     """Resample the active schedule in native step-index space, not sigma space.
 
     Stage Weighted assigns 40/22/38 percent of the interval budget to the
@@ -127,9 +135,12 @@ class Ideogram46SmartSampler:
     def sample(self, model, positive, latent_image, seed, preset, steps, cfg, sampler_name,
                scheduler, denoise, mu, std, alpha, add_noise, negative=None, sampler=None, sigmas=None,
                mode="Native", sigma_strength=0.5):
-        from comfy_extras.nodes_custom_sampler import (
-            Guider_Basic, Noise_RandomNoise, Noise_EmptyNoise, SamplerCustomAdvanced,
-        )
+        try:
+            from comfy_extras.nodes_custom_sampler import (
+                Guider_Basic, Noise_RandomNoise, Noise_EmptyNoise, SamplerCustomAdvanced,
+            )
+        except ImportError as exc:
+            raise ImportError("Ideogram 4.6 Smart Sampler requires a compatible ComfyUI native custom sampler API.") from exc
         w, h = resolution(model, latent_image)
         if not all(math.isfinite(v) for v in (cfg, denoise, mu, std, alpha)):
             raise ValueError("Sampler parameters must be finite.")
@@ -139,11 +150,11 @@ class Ideogram46SmartSampler:
         external_sampler = sampler is not None
         if not external_sigmas:
             sigmas = internal_sigmas(model, scheduler, steps, denoise, w, h, mu, std, alpha)
-        sigmas = validate_sigmas(sigmas)
+        sigmas = validate_sigmas(sigmas, allow_empty=not external_sigmas and denoise == 0)
         # Warp only the active internal schedule, after denoise slicing, so the
         # actual start/end noise and requested interval count remain unchanged.
         if not external_sigmas:
-            sigmas = warp_sigmas(sigmas, mode, sigma_strength, denoise)
+            sigmas = warp_sigmas(sigmas, mode, sigma_strength)
         effective_mode = "external override" if external_sigmas else ("Native" if sigma_strength == 0 else mode)
         # Snapshot before sampling: expose the exact input schedule.
         used_sigmas = sigmas.detach().clone()

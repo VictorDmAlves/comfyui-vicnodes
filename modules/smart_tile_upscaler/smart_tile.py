@@ -1,4 +1,4 @@
-"""VicNodes Smart Tile - experimental, SeedVR2-agnostic two-node tiling bridge.
+"""VicNodes Smart Tile - stable, SeedVR2-agnostic two-node tiling bridge.
 
 ComfyUI images are BHWC tensors. IMAGE list outputs are deliberately separate
 one-frame tensors, allowing video upscalers to process each tile independently.
@@ -10,13 +10,153 @@ import math
 from typing import Any
 
 import torch
-import torch.nn.functional as F
 
 _LOG = logging.getLogger("VicNodes.SmartTile")
 _FORMAT = "VIC_TILE_INFO"
 _VERSION = 1
 _METHODS = ["lanczos", "bicubic", "bilinear", "area", "nearest-exact"]
 _MAX_TILES = 256
+_MAX_PREPARED_PIXELS = 16000 * 16000
+_MIB = 1024 * 1024
+
+
+def _available_memory_bytes(device: torch.device) -> int | None:
+    """Best-effort local memory availability; never require an extra package."""
+    if device.type == "cuda":
+        try:
+            free, _ = torch.cuda.mem_get_info(device)
+            # PyTorch can reuse unallocated blocks in its caching allocator.
+            cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+            return max(0, int(free) + max(0, int(cached)))
+        except (RuntimeError, AssertionError, ValueError):
+            return None
+    if device.type == "cpu":
+        try:
+            import psutil  # Optional: ComfyUI environments commonly include psutil.
+            return int(psutil.virtual_memory().available)
+        except (ImportError, OSError, AttributeError):
+            return None
+    # MPS/DirectML and other backends: no portable, reliable free-memory API.
+    return None
+
+
+def _check_memory_budget(estimated_extra_bytes: int, device: torch.device, stage: str) -> None:
+    """Preflight major allocations without imposing new fixed resolution caps.
+
+    Estimates are deliberately approximate: external processors and allocator
+    fragmentation may still use additional RAM/VRAM. No new required dependency.
+    """
+    available = _available_memory_bytes(device)
+    if available is None:
+        if estimated_extra_bytes > 1024 * _MIB:
+            _LOG.warning("Smart Tile %s: unable to check available %s memory; estimated extra allocation %.1f GiB.",
+                         stage, device.type, estimated_extra_bytes / (1024 * _MIB))
+        return
+    # Leave 10% headroom for ComfyUI, the memory allocator, and other nodes.
+    if estimated_extra_bytes > int(available * 0.90):
+        raise ValueError(
+            f"Smart Tile {stage}: estimated additional memory "
+            f"{estimated_extra_bytes / _MIB:.0f} MiB exceeds the available "
+            f"{available / _MIB:.0f} MiB safety budget on {device.type}. "
+            "Reduce image size, tile count, or process one image at a time."
+        )
+
+
+def _estimate_prepare_bytes(image: torch.Tensor, width: int, height: int,
+                            placements: list[dict], tile_scale: float) -> int:
+    """Estimate peak extra space for resized canvas, tiles, and resize scratch."""
+    count, old_h, old_w, channels = image.shape
+    bytes_per_pixel = image.element_size() * channels
+    prepared_pixels = count * width * height
+    prepared_bytes = prepared_pixels * bytes_per_pixel if (width, height) != (old_w, old_h) else 0
+    tiled_scaled_pixels = 0
+    largest_tile_pixels = 0
+    for region in placements:
+        w, h = region["x1"] - region["x0"], region["y1"] - region["y0"]
+        largest_tile_pixels = max(largest_tile_pixels, w * h,
+                                  max(1, round(w * tile_scale)) * max(1, round(h * tile_scale)))
+        tiled_scaled_pixels += max(1, round(w * tile_scale)) * max(1, round(h * tile_scale))
+    # One tile can be resized at a time; tiles already produced remain resident.
+    tile_bytes = count * tiled_scaled_pixels * bytes_per_pixel
+    scratch_bytes = 2 * largest_tile_pixels * bytes_per_pixel
+    # Native Lanczos may use extra CPU copies; this is a conservative preflight,
+    # not an exact memory accounting of PIL or the external upscaler.
+    return prepared_bytes + tile_bytes + scratch_bytes
+
+
+def _validate_tile_info(info: dict, tile_count: int) -> None:
+    """Reject incomplete, reordered or forged metadata before allocating canvases."""
+    regions = info.get("regions")
+    if not isinstance(regions, list) or len(regions) != tile_count:
+        raise ValueError(f"Smart Tile Reassemble: expected {len(regions) if isinstance(regions,list) else '?'} "
+                         f"processed tiles, received {tile_count}. Ensure SeedVR2 returns exactly one image per tile, "
+                         "and do not insert Image List to Image Batch before this node.")
+
+    def integer(key: str, minimum: int = 0) -> int:
+        value = info.get(key)
+        if type(value) is not int or value < minimum:
+            raise ValueError(f"Smart Tile Reassemble: invalid tile_info '{key}'.")
+        return value
+
+    integer("original_width", 1)
+    integer("original_height", 1)
+    prepared_w, prepared_h = integer("prepared_width", 1), integer("prepared_height", 1)
+    canvas_w, canvas_h = integer("canvas_width", 1), integer("canvas_height", 1)
+    rows, cols = integer("rows", 1), integer("cols", 1)
+    image_count, channels = integer("image_count", 1), integer("channels", 1)
+    ox, oy = integer("overlap_x"), integer("overlap_y")
+    layout = info.get("layout_mode")
+    if channels not in (3, 4) or rows > 32 or cols > 32 or layout not in (
+            "Preserve full image", "Essentials compatible"):
+        raise ValueError("Smart Tile Reassemble: invalid tile_info channels, grid or layout mode.")
+    if prepared_w * prepared_h > _MAX_PREPARED_PIXELS:
+        raise ValueError("Smart Tile Reassemble: tile_info prepared canvas exceeds 256 megapixels.")
+    if rows * cols * image_count > _MAX_TILES or rows * cols * image_count != tile_count:
+        raise ValueError("Smart Tile Reassemble: tile_info grid/image count does not match processed tiles.")
+    # The v1.0 producer stores *effective*, clamped overlap. Recreate the
+    # original placement with that same effective overlap (fraction set to 0).
+    try:
+        expected, expected_w, expected_h, expected_ox, expected_oy = _make_layout(
+            prepared_w, prepared_h, rows, cols, 0.0, ox, oy, layout)
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("Smart Tile Reassemble: invalid tile_info geometry.") from exc
+    if (canvas_w, canvas_h, ox, oy) != (expected_w, expected_h, expected_ox, expected_oy):
+        raise ValueError("Smart Tile Reassemble: tile_info canvas or overlap is inconsistent.")
+    for index, region in enumerate(regions):
+        if not isinstance(region, dict):
+            raise ValueError(f"Smart Tile Reassemble: tile_info region #{index} is not an object.")
+        expected_region = expected[index % (rows * cols)]
+        expected_source = index // (rows * cols)
+        for key, value in (*expected_region.items(), ("source_index", expected_source), ("tile_index", index)):
+            if type(region.get(key)) is not int or region[key] != value:
+                raise ValueError(f"Smart Tile Reassemble: tile_info region #{index} has invalid '{key}'.")
+        seed_width, seed_height = region.get("seed_width"), region.get("seed_height")
+        tile_w, tile_h = region["x1"] - region["x0"], region["y1"] - region["y0"]
+        if (type(seed_width) is not int or type(seed_height) is not int or
+                seed_width < 16 or seed_height < 16 or
+                seed_width > max(1, round(tile_w * 4)) or
+                seed_height > max(1, round(tile_h * 4))):
+            raise ValueError(f"Smart Tile Reassemble: tile_info region #{index} has invalid SeedVR2 input size.")
+
+
+def _estimate_reassemble_bytes(info: dict, output_scale: float,
+                               restore_original: bool) -> int:
+    """Estimate extra accumulators, tiles, full outputs and final batch copy."""
+    width, height = info["canvas_width"], info["canvas_height"]
+    count, channels = info["image_count"], info["channels"]
+    canvas_pixels = width * height
+    resized_pixels = (info["original_width"] * info["original_height"]
+                      if restore_original else canvas_pixels)
+    if abs(output_scale - 1.0) > 1e-6:
+        base_w = info["original_width"] if restore_original else width
+        base_h = info["original_height"] if restore_original else height
+        resized_pixels = max(1, round(base_w * output_scale)) * max(1, round(base_h * output_scale))
+    # Accumulated images and final torch.cat coexist at peak.
+    outputs_bytes = count * resized_pixels * channels * 4 * 2
+    working_bytes = canvas_pixels * (channels + 1) * 4
+    scratch_pixels = max((r["x1"] - r["x0"]) * (r["y1"] - r["y0"])
+                         for r in info["regions"])
+    return outputs_bytes + working_bytes + scratch_pixels * channels * 4 * 2
 
 
 def _resize(image: torch.Tensor, width: int, height: int, method: str) -> torch.Tensor:
@@ -196,11 +336,13 @@ class VicSmartTilePrepare:
         original_h, original_w = image.shape[1:3]
         new_w = max(1, round(original_w * float(upscale_by)))
         new_h = max(1, round(original_h * float(upscale_by)))
-        if new_w * new_h > 16000 * 16000:
+        if new_w * new_h > _MAX_PREPARED_PIXELS:
             raise ValueError("Smart Tile: resized canvas is too large (more than 256 megapixels).")
-        prepared = _resize(image, new_w, new_h, upscale_method)
         placements, w, h, ox, oy = _make_layout(
             new_w, new_h, rows, cols, float(overlap), int(overlap_x), int(overlap_y), layout_mode)
+        _check_memory_budget(_estimate_prepare_bytes(image, new_w, new_h, placements, float(tile_scale)),
+                             image.device, "Prepare")
+        prepared = _resize(image, new_w, new_h, upscale_method)
         # No resize to the cropped area: keep the exact original prepared image but
         # emit the cropped preview in the compatibility case.
         effective_canvas = prepared[:, :h, :w, :]
@@ -290,11 +432,8 @@ class VicSmartTileReassemble:
         info = _one(tile_info, "tile_info")
         if not isinstance(info, dict) or info.get("format") != _FORMAT or info.get("version") != _VERSION:
             raise ValueError("Smart Tile Reassemble: tile_info must come from matching Smart Tile | Prepare.")
-        regions = info.get("regions")
-        if not isinstance(regions, list) or len(regions) != len(tiles):
-            raise ValueError(f"Smart Tile Reassemble: expected {len(regions) if isinstance(regions,list) else '?'} "
-                             f"processed tiles, received {len(tiles)}. Ensure SeedVR2 returns exactly one image per tile, "
-                             "and do not insert Image List to Image Batch before this node.")
+        _validate_tile_info(info, len(tiles))
+        regions = info["regions"]
         mode = _one(blend_mode, "blend_mode")
         strength = float(_one(blend_strength, "blend_strength"))
         method = _one(resize_method, "resize_method")
@@ -302,6 +441,8 @@ class VicSmartTileReassemble:
         match = _one(color_match, "color_match")
         match_strength = float(_one(color_match_strength, "color_match_strength"))
         restore = bool(_one(restore_original_size, "restore_original_size"))
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("Smart Tile Reassemble: invalid output_scale.")
         if mode not in ("feather", "cosine", "legacy", "hard"):
             raise ValueError(f"Smart Tile Reassemble: unknown blend_mode '{mode}'.")
         if match not in ("off", "overlap mean"):
@@ -312,6 +453,16 @@ class VicSmartTileReassemble:
         canvas_w = int(info["canvas_width"])
         channels = int(info["channels"])
         count = int(info["image_count"])
+        # Validate at least one processed tile and its expected channels before
+        # allocating any reconstruction canvas.
+        _validate_image(tiles[0], "processed tile")
+        if tiles[0].shape[0] != 1:
+            raise ValueError(f"Smart Tile Reassemble: tile #0 contains {tiles[0].shape[0]} frames. "
+                             "SeedVR2 must return a single image for each input tile.")
+        if tiles[0].shape[-1] != channels:
+            raise ValueError("Smart Tile Reassemble: tiles have inconsistent channel counts (RGB/RGBA).")
+        _check_memory_budget(_estimate_reassemble_bytes(info, scale, restore),
+                             tiles[0].device, "Reassemble")
         for source_index in range(count):
             selected = [(i, r) for i, r in enumerate(regions) if r["source_index"] == source_index]
             if not selected:

@@ -12,6 +12,9 @@ Hybrid Sampler combines standard sampling controls and optional advanced overrid
 
 ## Latest release
 
+### 1.1
+- Fixed the precedence of empty external SIGMAs.
+
 ### 1.0
 - Initial commit.
 
@@ -72,6 +75,7 @@ The preview is an approximate visualization during sampling, not an additional `
 - **Custom sigmas:** Connect `ManualSigmas` or `BasicScheduler` to `sigmas` to replace the internal schedule.
 - **Custom sampler:** Connect a compatible `SAMPLER` node to `sampler`.
 - **Custom guidance or noise:** Connect compatible `GUIDER` or `NOISE` nodes only when needed.
+- **Masked sampling:** When `latent_image` contains a `noise_mask`, the node passes it to ComfyUI's native sampling system. Masks must be provided by an upstream node.
 
 ## Notes
 

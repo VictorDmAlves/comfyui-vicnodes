@@ -84,16 +84,18 @@ class UnifiedModelLoader:
             # Workflows store widgets_values positionally.
             required[f"strength_{suffix}"] = ("FLOAT", dict(native_strength))
 
-        # Append new widgets rather than inserting them between legacy inputs:
-        # previously saved positional widgets_values remain aligned.
+        # Keep CLIP weights at the end of the widget schema to preserve
+        # previously saved positional widgets_values. They are optional for
+        # API prompts exported before v1.1.1, which omit these inputs.
+        optional = {}
         clip_strength = dict(lora.get("strength_clip", lora["strength_model"])[1])
         clip_strength.setdefault("default", 1.0)
         clip_strength.setdefault("step", 0.01)
         clip_strength["tooltip"] = "CLIP strength for this LoRA (independent of MODEL)."
         for i in range(1, 5):
-            required[f"strength_clip_{i:02d}"] = ("FLOAT", dict(clip_strength))
+            optional[f"strength_clip_{i:02d}"] = ("FLOAT", dict(clip_strength))
 
-        return {"required": required}
+        return {"required": required, "optional": optional}
 
     def __init__(self):
         # The core LoraLoader already contains a small single-LoRA cache.

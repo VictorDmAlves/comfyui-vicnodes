@@ -1,4 +1,4 @@
-// Smart Reroute v1.0 - topology helpers, independent of ComfyUI globals.
+// Smart Reroute v1.0.2 - topology helpers, independent of ComfyUI globals.
 export const NODE_TYPE = "VicSmartReroute";
 export const isSmart = node => !!node && (node.isVicSmartReroute === true || node.type === NODE_TYPE);
 export const concrete = t => t != null && t !== "" && t !== "*" && t !== 0;
@@ -64,7 +64,7 @@ export function acceptsSource(c, type, valid) {
     return !concrete(type) || c.sinks.every(sink => valid(type, sink));
 }
 export function acceptsSink(c, type, valid) {
-    return !concrete(type) || (c.sources.length ? c.sources.every(source => valid(source, type)) : c.sinks.every(sink => valid(sink, type) || valid(type, sink)));
+    return !concrete(type) || (c.sources.length ? c.sources.every(source => valid(source, type)) : commonSinkType([...c.sinks, type], valid));
 }
 // Detect a cycle involving only smart channels before adding an edge.
 export function reachesUpstream(start, slot, target, targetSlot) {
@@ -103,21 +103,31 @@ export function refreshTypes(nodes) {
 export function compatible(a, b, nativeValid) {
     if (!concrete(a) || !concrete(b)) return true;
     if (typeof a === "string" && typeof b === "string") {
-        const aa = a.toUpperCase().split(",").map(t => t.trim());
-        const bb = b.toUpperCase().split(",").map(t => t.trim());
+        const aa = a.split(",").map(t => t.trim());
+        const bb = b.split(",").map(t => t.trim());
         if (aa.some(t => bb.includes(t))) return true;
         if (!aa.includes("*") && !bb.includes("*")) return false;
     }
     return nativeValid?.(a, b) ?? a === b;
 }
+function commonSinkType(sinks, valid) {
+    if (!sinks.length) return true;
+    const candidates = sinks.flatMap(t => typeof t === "string" ? t.split(",").map(x => x.trim()).filter(concrete) : [t]);
+    return candidates.some(candidate => sinks.every(sink => valid(candidate, sink)));
+}
 export function componentsCompatible(a, b, valid) {
     const sources = [...a.sources, ...b.sources];
     const sinks = [...a.sinks, ...b.sinks];
     return sources.length ? sources.every(source => sinks.every(sink => valid(source, sink)))
-        : sinks.every(x => sinks.every(y => valid(x, y) || valid(y, x)));
+        : commonSinkType(sinks, valid);
 }
 export function linkCompatible(node, index, link, valid) {
     if (!link) return true;
     const c = component(node, index);
     return componentsCompatible(c, {sources: [], sinks: []}, valid);
+}
+
+export function linkCreatesCycle(graph, link) {
+    const origin = getNode(graph, link.origin_id), target = getNode(graph, link.target_id);
+    return isSmart(origin) && isSmart(target) && reachesUpstream(origin, link.origin_slot, target, link.target_slot);
 }

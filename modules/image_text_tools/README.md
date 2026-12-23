@@ -12,8 +12,30 @@ Image and Text Tools provides six complementary nodes for loading and resizing i
 
 ## Latest release
 
+### 1.0.1
+- Fixed Any Switch dynamic input expansion, automatic socket removal, and output type propagation.
+- Improved Any Switch connection handling and graph update scheduling.
+- Improved file integrity and backup recovery when export operations fail.
+- Strengthened directory permission checks and temporary preview path validation.
+- Added source image size safeguards and memory usage warnings for large datasets.
+- Added interruption checks between image loading and export operations.
+- Added automatic cleanup of outdated module-generated previews.
+- Fixed unnecessary filename validation when using Sequential naming.
+- Added .md and .caption extension recognition for original filename handling.
+- Added warnings for ambiguous image filenames in Captions Only mode.
+- Improved Display Any formatting limits and handling of complex objects.
+- Updated documentation, including directory permissions, memory management, dependencies, and Workflow metadata privacy.
+- Preserved existing node identifiers, inputs, outputs, default values, and Workflow compatibility.
+
 ### 1.0
 - Initial commit.
+
+## Requirements
+
+- A working ComfyUI installation with the standard PyTorch, NumPy, and Pillow dependencies.
+- The classic node interface for the custom Any Switch and Display Any frontend extensions.
+
+ComfyUI-Inspire-Pack, WAS Node Suite, and rgthree-comfy are not required. They are credited as references and inspiration for the independent implementations included in this module.
 
 ## Directory permissions (.config)
 
@@ -154,6 +176,8 @@ Exports generated images, standard IMAGE batches, or mixed-resolution lists. Con
 
 Connect `ORIGINAL_MASK` with `ORIGINAL_IMAGE`, or `MASK` with `IMAGE`, to preserve alpha in PNG/WebP. JPEG composites transparency on white. The original output preserves pixel dimensions, not source file bytes or EXIF/ICC metadata. The loader returns standard RGB tensors, so 16-bit originals are reduced to 8-bit RGB.
 
+When `embed_workflow` is enabled, PNG metadata may contain prompts, node settings, local directory paths, and other serialized Workflow information. Disable this option when exporting images for public distribution if the Workflow contains private information.
+
 ### Save Text File
 
 Exports text independently of images, such as prompts, captions, or notes. Enter text manually or convert the `text` widget into an input and connect a STRING output.
@@ -186,7 +210,7 @@ The node consumes whole ComfyUI lists (`INPUT_IS_LIST=True`) and flattens IMAGE 
 
 A general-purpose priority switch for selecting between alternative Workflow branches, including a single image versus a folder of images. Starts with `any_01` and `any_02`; a new socket appears when the last socket is connected. Unused trailing sockets are removed on disconnect, retaining at least two inputs. Existing connected slots are not renumbered.
 
-- The first non-`None` input in numeric order wins. A zero, `false`, empty string, black image or empty mask is still valid data. With no available value, the node returns `None`.
+- The first available input in numeric order wins. `None` and empty rgthree-style context dictionaries are treated as unavailable. A zero, `false`, empty string, black image or empty mask is still valid data. With no available value, the node returns `None`.
 - Socket types and the output label follow the connected type (IMAGE, MASK, STRING, LATENT, MODEL, etc.). Connect alternatives of the same type; the node does not convert values. A downstream connection can establish the type when no concrete upstream type is available.
 - Supports standard ComfyUI list mapping and batches without merging images or resizing them. For a single-image / folder Workflow, enable only the intended branch; when both are active, the first available input wins. This is not a lazy execution gate and does not prevent connected upstream nodes from running.
 - The frontend extension is installed at `web/image_text_tools/vic_image_text_tools_any_switch.js` in the VicNodes root. Restart ComfyUI and refresh the browser after installation. Existing rgthree Any Switch nodes are not replaced automatically; add the VicNodes node and reconnect the links.
@@ -240,6 +264,7 @@ Enter a prompt directly in Save Text File, set `naming_mode = Sequential`, choos
 ## Notes
 
 - The loader materializes the complete selected list in RAM (including original images and masks). Use `image_load_cap` and `start_index` for large datasets.
+- Resizing images for inference does not eliminate the memory required by `ORIGINAL_IMAGE` and `ORIGINAL_MASK`. For large or high-resolution datasets, process smaller ranges using `image_load_cap` and `start_index`.
 - `Original` preserves loader dimensions, but a downstream VAE or image-processing node may change them.
 - All parameters have English tooltips. Widgets remain visible in this release; options that do not apply to the selected mode are ignored where documented.
 - The console reports saved, skipped and renamed items per execution, and warns when a conflict causes an item to be skipped. `COUNT` counts successfully saved items or pairs.

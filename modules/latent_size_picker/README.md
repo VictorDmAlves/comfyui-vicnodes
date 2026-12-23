@@ -14,14 +14,21 @@ This combines the resolution picker and model-specific empty-latent selection in
 
 ## Latest release
 
+### 1.0.3
+- Improved WAN T2V/TI2V detection, preventing specialized variants from being incorrectly handled as standard image-generation models when native metadata is available.
+- Added complete latent shape validation, including batch size, channels, and spatial dimensions.
+- Added preventive memory allocation checks for extreme resolution and batch combinations.
+- Improved resolution preset validation and error handling.
+- Added independent regression tests covering supported model architectures and existing node behavior.
+
 ### 1.0.2
 - Recognize `Ideogram46` in `latent_type = Auto` and reuse ComfyUI's native FLUX.2 empty latent generator.
 - Requires a ComfyUI version with native Ideogram 4.6 support (v0.48.0 or later).
 
 ### 1.0.1
-- Fix fir Qwen Image 2.1: Fixed an issue where generated images had half the selected width and height (e.g., 896×1152 incorrectly producing 448×576).
-- Fix for Hunyuan Image 2.1: Corrected latent compression metadata to prevent unintended resolution scaling.
-- Fix for Native Latent Handling: Updated compression metadata to correctly reflect the model's architecture (16× for Qwen Image 2.1 and 32× for Hunyuan Image 2.1).
+- Fixed incorrect output resolution for Qwen Image 2.1, where generated images could be half the selected width and height.
+- Corrected latent compression metadata for Qwen Image 2.1 (16×) and Hunyuan Image 2.1 (32×).
+- Preserved existing node inputs, outputs, presets, and Workflow compatibility.
 
 ## Quick start
 
@@ -83,6 +90,17 @@ If both size overrides are set, they take precedence over the aspect-ratio lock.
 - **IMG2IMG and editing.** An empty latent does not encode a source image. Keep the relevant VAE encoding or image-conditioning steps. For Qwen Image 2.1 reference-based editing, use the native `TextEncodeQwenImage21` reference latent instead of replacing it with this picker.
 - **Unknown formats.** Unsupported temporal formats (other than the WAN single-image paths above), audio, 3D, layered, pixel-space, and refiner-specific latents are not mapped automatically. The node reports an error rather than guessing an incompatible latent layout.
 - **Manual selection.** If a `MODEL` is connected, manual `latent_type` settings are validated against the detected model profile.
+- **Specialized WAN variants.** The single-frame WAN latent paths do not replace model-specific conditioning nodes. Image-to-video, camera, animation, and other specialized WAN Workflows may require additional native conditioning and latent preparation.
+
+## Compatibility
+
+Latent Size Picker is integrated exclusively into VicNodes and does not require `comfyui_essentials`.
+
+Empty latent generation and format conversion use native ComfyUI functionality. Supported model families require a ComfyUI build that includes their corresponding native model and latent implementations.
+
+Ideogram 4.6 requires ComfyUI v0.48.0 or later.
+
+No additional Python packages, JavaScript extensions, or external services are required by this module.
 
 ## Sources
 

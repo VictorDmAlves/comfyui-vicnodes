@@ -12,10 +12,15 @@ def sampler_names():
     return [name for name in SPECS if name in samplers.SAMPLER_NAMES]
 
 
+MAX_SETTINGS_LENGTH = 65536
+
+
 def parameters(name, settings_json):
+    if not isinstance(settings_json, str) or len(settings_json) > MAX_SETTINGS_LENGTH:
+        raise ValueError("Unified Sampler Selector: invalid or oversized settings JSON")
     try:
         bank = json.loads(settings_json or "{}")
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("Unified Sampler Selector: invalid settings JSON") from exc
     if not isinstance(bank, dict):
         raise ValueError("Unified Sampler Selector: settings must be a JSON object")
@@ -32,14 +37,14 @@ def parameters(name, settings_json):
             valid = isinstance(value, bool)
         else:
             valid = (isinstance(value, (int, float)) and not isinstance(value, bool)
-                     and math.isfinite(value) and field["min"] <= value <= field["max"]
+                     and field["min"] <= value <= field["max"] and math.isfinite(value)
                      and (kind != "int" or int(value) == value))
             if valid:
                 value = int(value) if kind == "int" else float(value)
         if not valid:
-            raise ValueError(f"Unified Sampler Selector: invalid {name}.{key}: {value!r}")
+            raise ValueError(f"Unified Sampler Selector: invalid {name}.{key}: {str(value)[:120]}")
         result[key] = value
-    if name in ("sa_solver", "sa_solver_pece") and result["sde_start_percent"] > result["sde_end_percent"]:
+    if name == "sa_solver" and result["sde_start_percent"] > result["sde_end_percent"]:
         raise ValueError("SA-Solver: sde_start_percent must not exceed sde_end_percent")
     return result
 
@@ -58,19 +63,38 @@ class VicUnifiedSamplerSelector:
             "settings_json": ("STRING", {"default": "{}", "multiline": False, "socketless": True}),
         }}
 
+    @classmethod
+    def VALIDATE_INPUTS(cls, sampler_name, settings_json="{}"):
+        try:
+            if sampler_name not in sampler_names():
+                return "Unsupported custom sampler"
+            parameters(sampler_name, settings_json)
+            resolve_factory(sampler_name)
+        except (ValueError, RuntimeError) as exc:
+            return str(exc)
+        return True
+
     def select_sampler(self, sampler_name, settings_json="{}"):
         if sampler_name not in sampler_names():
             raise ValueError(f"Unsupported custom sampler: {sampler_name}")
-        spec = SPECS[sampler_name]
         kwargs = parameters(sampler_name, settings_json)
+        factory = resolve_factory(sampler_name)
         if sampler_name == "sa_solver":
-            return (deferred_sa_solver(kwargs),)
-        # Lazy import prevents optional native factories from blocking VicNodes startup.
-        from comfy_extras import nodes_custom_sampler
-        factory = getattr(nodes_custom_sampler, spec["native"], None)
-        if factory is None:
-            raise RuntimeError(f"Native factory {spec['native']} is unavailable. Update ComfyUI.")
+            return (deferred_sa_solver(kwargs, factory),)
         return (native_sampler(factory, kwargs),)
+
+
+def resolve_factory(name):
+    # Keep imports lazy so unavailable factories do not block module startup.
+    try:
+        from comfy_extras import nodes_custom_sampler
+    except ImportError as exc:
+        raise RuntimeError("Unified Sampler Selector: native sampler module unavailable") from exc
+    factory_name = SPECS[name]["native"]
+    factory = getattr(nodes_custom_sampler, factory_name, None)
+    if factory is None or not any(callable(getattr(factory, method, None)) for method in ("execute", "get_sampler")):
+        raise RuntimeError(f"Native factory {factory_name} is unavailable in this ComfyUI installation.")
+    return factory
 
 
 def native_sampler(factory, kwargs):
@@ -84,17 +108,18 @@ def native_sampler(factory, kwargs):
     return outputs[0]
 
 
-def deferred_sa_solver(settings):
+def deferred_sa_solver(settings, factory):
     # Use the actual model patcher supplied by ComfyUI at sampling time.
     # The native factory still creates tau_func and all sampler options.
-    from comfy_extras.nodes_custom_sampler import SamplerSASolver
     config = dict(settings)
 
     def sample_sa_solver(model, x, sigmas, extra_args=None, callback=None, disable=False, **overrides):
         if len(sigmas) <= 1:
             return x
-        patcher = model.inner_model.model_patcher
-        native = native_sampler(SamplerSASolver, {**config, "model": patcher})
+        patcher = getattr(getattr(model, "inner_model", None), "model_patcher", None)
+        if not callable(getattr(patcher, "get_model_object", None)):
+            raise RuntimeError("Unified Sampler Selector: SA-Solver could not resolve the model patcher from the downstream guider.")
+        native = native_sampler(factory, {**config, "model": patcher})
         return native.sampler_function(model, x, sigmas, extra_args=extra_args,
                                        callback=callback, disable=disable,
                                        **{**native.extra_options, **overrides})

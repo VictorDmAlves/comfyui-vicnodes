@@ -12,6 +12,20 @@ Execution Flow is a lightweight, frontend-only extension for VicNodes that anima
 
 ## Latest release
 
+### 1.2.1
+- Improved execution tracking and Workflow identification to prevent incorrect highlighting across Workflow tabs.
+- Reduced unnecessary animation updates when the active Workflow is not visible.
+- Improved memory management by reducing retained graph references.
+- Replaced recursive animation phase calculations with an iterative approach.
+- Improved rendering efficiency by reusing calculated animation offsets.
+- Added validation and normalization of persisted settings.
+- Added defensive checks for canvas rendering hooks and connection geometry.
+- Improved handling of incomplete and cyclic Reroute paths.
+- Added explicit protection against label highlighting in vertical Smart Reroutes.
+- Improved diagnostic logging with bounded warning deduplication.
+- Preserved all existing animation styles, flow modes, default settings, Bypass-aware routing, and Smart Reroute integration.
+- No additional dependencies or Workflow format changes.
+
 ### 1.2.0
 - Integrated Smart Reroute v1.0 support directly into Execution Flow.
 - Added independent per-channel tracing, including same-type channels, chained Smart Reroutes, multiple destinations, and mixed Reroute and Bypass paths.
@@ -31,12 +45,15 @@ Execution Flow is a lightweight, frontend-only extension for VicNodes that anima
 - Brief green completion transition on outgoing links when execution moves to the next node.
 - Native ComfyUI settings with descriptive tooltips and live updates.
 - No additional Python dependencies, network requests, or model and tensor allocations.
+- Smart Reroute integration is optional. Execution Flow works independently when Smart Reroute is not installed or enabled. Both modules retain their own functionality without requiring each other.
 
 ## Getting Started
 
 Open **Settings > VicNodes > Execution Flow** and enable the extension. Queue a Workflow normally to see the animated connections around the active node.
 
 No additional nodes are required. Settings take effect immediately, even during execution, without restarting ComfyUI or re-queuing the Workflow.
+
+Execution Flow tracks Queue items submitted through the local ComfyUI frontend. Jobs submitted externally without a known Workflow association may not display an animation, preventing incorrect highlighting of unrelated Workflows.
 
 ## Flow Modes
 
@@ -64,6 +81,16 @@ The overlay reflects the visible graph topology and standard Bypass behavior, no
   <img src="images/execution-flow-animation-styles.gif" alt="Execution Flow Animation Styles">
 </p>
 
+| Style | Description |
+| --- | --- |
+| **Pulse** | Classic directional pulses along the connection path. |
+| **Wave** | Longer animated waves with a continuous flowing appearance. |
+| **Dots** | Small moving points that highlight the direction of the connection. |
+| **Neon** (default) | Luminous pulses with a built-in translucent halo. |
+| **Comet** | Bright moving pulses with a trailing tail. |
+| **Double Pulse** | Paired pulses inspired by a heartbeat. |
+| **Stream** | Continuously illuminated connections with moving pulses. |
+
 The default preset is Neon with 50% intensity, 140% width, 50% glow and 30 FPS. Pulse remains available as a more subtle alternative. Width and glow apply to animated links, not the base canvas or slot outlines.
 
 ## Settings
@@ -86,6 +113,8 @@ The default preset is Neon with 50% intensity, 140% width, 50% glow and 30 FPS. 
 | Highlight Smart Reroute Labels | On | Softly highlights visible labels of active Smart Reroute channels, including custom names. |
 
 Pulse Width and Glow Intensity affect animated links, not the underlying canvas or slot outlines. The two Smart Reroute settings control internal animation and visible label highlighting independently; disabling either does not disable external connection tracing. Every setting includes an English tooltip in the native ComfyUI Settings menu.
+
+Smart Reroute animations support both horizontal and vertical orientations. Label highlighting applies only to visible channel labels, following Smart Reroute's layout behavior. Labels remain hidden in vertical orientation.
 
 To restore the default settings, use **Execution Flow: Reset to Defaults** where extension commands are available, or reset the values manually.
 
@@ -120,6 +149,8 @@ Execution Flow uses native Canvas 2D connection paths where available, with a be
 - [ComfyUI frontend ExecutableNodeDTO](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/subgraph/ExecutableNodeDTO.ts) — Bypass slot selection and Mute behavior.
 - [ComfyUI frontend execution utility](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/utils/executionUtil.ts) — graph-to-prompt compilation.
 - [rgthree-comfy](https://github.com/rgthree/rgthree-comfy) — legacy Reroute compatibility. Thanks to the project and its contributors.
+- [ComfyUI Releases](https://github.com/Comfy-Org/ComfyUI/releases) — backend releases and compatibility reference.
+- [ComfyUI Frontend Releases](https://github.com/Comfy-Org/ComfyUI_frontend/releases) — frontend updates and canvas compatibility reference.
 
 ## License
 

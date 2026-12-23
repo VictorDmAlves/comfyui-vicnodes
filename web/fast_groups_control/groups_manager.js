@@ -1,10 +1,16 @@
 /** Fast Groups Control manager dialog (shared by both virtual nodes). */
 import {
   settings, reconcileGroups, passesFilters, sortGroups, groupState,
-  bulkChange, reorder, notifyChange,
+  bulkChange, reorder, notifyChange, withHistory,
 } from "./groups_core.js";
 
 let cssInjected = false;
+// One Manager across all controller instances. Always run the previous
+// close handler (including keyboard listener cleanup), never remove just DOM.
+let activeManager = null;
+export function closeGroupManager(node = null) {
+  if (activeManager && (!node || activeManager.node === node)) activeManager.close();
+}
 function ensureCSS() {
   if (cssInjected) return;
   cssInjected = true;
@@ -79,17 +85,22 @@ function focusGroup(item, app, feedback) {
 /** Open the only modal for a given controller node. No global settings are changed. */
 export function openGroupManager(node, app) {
   ensureCSS();
-  document.querySelector(".fgc-backdrop")?.remove();
+  closeGroupManager();
   const cfg = settings(node);
   let search = "";
   let draggedKey = null;
   const overlay = el("div", { class: "fgc-backdrop", role: "presentation" });
   const dialog = el("section", { class: "fgc-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Fast Groups Control Manager" });
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
     document.removeEventListener("keydown", keyHandler, true);
     overlay.remove();
+    if (activeManager?.close === close) activeManager = null;
     node.graph?.setDirtyCanvas?.(true, true);
   };
+  activeManager = { node, close };
   const keyHandler = event => {
     if (event.key === "Escape") { event.stopPropagation(); close(); }
   };
@@ -146,7 +157,8 @@ export function openGroupManager(node, app) {
     const custom = el("input", { class: "fgc-input", value: config.customAlphabet, placeholder: "e.g. sam,model,output" });
     custom.addEventListener("change", () => { config.customAlphabet = custom.value; update(); render(); });
     advGrid.appendChild(field("Custom prefixes", custom));
-    const titleMatch = el("input", { class: "fgc-input", value: config.matchTitle, placeholder: "Name or /regex/i" });
+    const titleMatch = el("input", { class: "fgc-input", value: config.matchTitle, placeholder: "Name or /regex/i",
+      title: "Safe regex subset: no quantified groups, lookarounds or backreferences. Unsupported patterns search literally." });
     titleMatch.addEventListener("change", () => { config.matchTitle = titleMatch.value; update(); render(); });
     advGrid.appendChild(field("Only show titles matching", titleMatch));
     const colorMatch = el("input", { class: "fgc-input", value: config.matchColors, placeholder: "e.g. #3b4c65,red" });
@@ -159,9 +171,15 @@ export function openGroupManager(node, app) {
     body.appendChild(advanced);
 
     const actions = el("div", { class: "fgc-actions" },
-      btn("Enable all", () => { const result = bulkChange(node, "enable", reconcileGroups(node)); update(); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Enable visible, unlocked and matching groups"),
-      btn(node.fgcOffMode === 4 ? "Bypass all" : "Mute all", () => { const result = bulkChange(node, "disable", reconcileGroups(node)); update(); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Disable visible, unlocked and matching groups"),
-      btn("Invert", () => { const result = bulkChange(node, "invert", reconcileGroups(node)); update(); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Invert visible, unlocked and matching groups"),
+      btn("Enable all", () => { const result = withHistory(node, app?.canvas, () => {
+        const result = bulkChange(node, "enable", reconcileGroups(node)); update(); return result;
+      }); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Enable visible, unlocked and matching groups"),
+      btn(node.fgcOffMode === 4 ? "Bypass all" : "Mute all", () => { const result = withHistory(node, app?.canvas, () => {
+        const result = bulkChange(node, "disable", reconcileGroups(node)); update(); return result;
+      }); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Disable visible, unlocked and matching groups"),
+      btn("Invert", () => { const result = withHistory(node, app?.canvas, () => {
+        const result = bulkChange(node, "invert", reconcileGroups(node)); update(); return result;
+      }); notice(`${result.groups} groups · ${result.nodes} nodes updated${result.conflicts ? ` · ${result.conflicts} overlapping requests resolved (enable wins)` : ""}`, feedback); }, "Invert visible, unlocked and matching groups"),
       btn("Show all", () => { for (const it of reconcileGroups(node)) it.record.visible = true; config.matchTitle = ""; config.matchColors = ""; update(); render(); }, "Make all groups visible and clear filters"),
     );
     body.appendChild(actions);
@@ -245,5 +263,5 @@ export function openGroupManager(node, app) {
     );
   }
   render();
-  requestAnimationFrame(() => dialog.querySelector(".fgc-search")?.focus());
+  requestAnimationFrame(() => { if (!closed) dialog.querySelector(".fgc-search")?.focus(); });
 }

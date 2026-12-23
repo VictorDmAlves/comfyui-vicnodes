@@ -1,9 +1,9 @@
 import { app } from '../../../scripts/app.js';
 import { noteKind, noteText, renderNote } from './note_render.js';
 
-// VicNodes Studio v1.1 - Universal Button Detection.
+// VicNodes Studio v1.1.1 - Compatibility and workflow control refinements.
 // Native user-data API; no graph serialization, execution overrides, or custom backend routes.
-const VERSION = '1.1';
+const VERSION = '1.1.1';
 const LIVE_SETTING='VicNodes.Studio.DynamicPreview';
 const RAIL_PREF='vicnodes.studio.assetsOpen';
 let railPreference=true, fallbackBatch=1;
@@ -18,8 +18,26 @@ function nativeQueueSettings(){
         }
     }catch{}return null;
 }
+// The native R command refreshes both node definitions and model/assets
+// stores on current frontends; older frontends expose the combo refresh.
+function nativeCommandAction(id){
+    const manager=app.extensionManager?.command;
+    const command=Array.isArray(manager?.commands)&&manager.commands.find(c=>c.id===id);
+    if(typeof command?.function==='function')return ()=>command.function();
+    if(command&&typeof manager.execute==='function')return ()=>manager.execute(command.id);
+    return null;
+}
+function nativeRefreshAction(){
+    return nativeCommandAction('Comfy.RefreshNodeDefinitions')||
+        (typeof app.refreshComboInNodes==='function'?()=>app.refreshComboInNodes():null);
+}
+const MEMORY_COMMANDS={
+    models:{id:'Comfy.Memory.UnloadModels',label:'Unload Models',help:'Unload models from memory (keep node execution cache).'},
+    cache:{id:'Comfy.Memory.UnloadModelsAndExecutionCache',label:'Free Model and Node Cache',help:'Unload models and free the node execution cache.'}
+};
+function nativeRunActive(){return !!(activeSocketJob||[...executionViews.values()].some(v=>v.phase==='running'));}
 function batchValue(v){const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(1,Math.trunc(n))):1;}
-function graphSignature(g,canvasGroups=discoverCanvasGroups(g)){return JSON.stringify([nodes(g).map(n=>[n.id,title(n),n.mode,noteKind(n)?noteText(n):null,executionFields(n).map(f=>[f.key,f.label,f.state,f.disabled]),(n.widgets||[]).map(w=>[w.name,kind(n,w)]),actionWidgets(n,adapterFor(n)).map(actionName),(n.inputs||[]).map(i=>[i.name,i.link])]),canvasGroups.map(item=>[item.key,item.label,item.parentKey,item.visualMembers.map(n=>[n.id,n.mode])])]);}
+function graphSignature(g,canvasGroups=discoverCanvasGroups(g)){return JSON.stringify([nodes(g).map(n=>[n.id,title(n),n.mode,noteKind(n)?noteText(n):null,executionFields(n).map(f=>[f.key,f.label,f.state,f.disabled]),(n.widgets||[]).map(w=>[w.name,kind(n,w)]),actionWidgets(n,adapterFor(n)).map(actionName),multiImageActionState(n),(n.inputs||[]).map(i=>[i.name,i.link])]),canvasGroups.map(item=>[item.key,item.label,item.parentKey,item.visualMembers.map(n=>[n.id,n.mode])])]);}
 
 const ID = 'vicnodes-studio';
 const api = app.api;
@@ -49,7 +67,7 @@ const ADAPTERS = [
     {name:'Spatial Prompt',match:/ideogram.*spatial|spatialprompt|krea.*bbox/,group:2,actions:/^(open)?(spatial|prompt|bbox|reference|region)(editor|manager|picker)$|^openeditor$|^edit(regions|bboxes|boxes)$/},
     {name:'Latent Size Picker',match:/latentsizepicker/,group:2,actions:/^(open|select|choose)?(latent)?(size|resolution|aspectratio)(picker|selector|editor)?$/},
     {name:'Style String Injector',match:/stylestringinjector/,group:1,actions:/^(open|select|choose|browse|view)?style(s|picker|selector|editor|browser|gallery|library)?(button)?$|^style(s)?(select|browse|open|picker)(button)?$/},
-    {name:'Image Loader',match:/loadmultiimage|multimageload|vicloadimage/,group:2,actions:/^(upload|replace|add|select|choose)(image|images|file)?$|^(open|edit)(mask|maskeditor|imageeditor)$|^(previous|next)(image)?$/},
+    {name:'Image Loader',match:/loadmultiimage|multiimageload|multimageload|vicloadimage/,group:2,actions:/^(upload|replace|add|select|choose)(image|images|file)?$|^(open|edit)(mask|maskeditor|imageeditor)$|^(previous|next)(image)?$/},
     {name:'Persistent Save Image',match:/persistentsaveimage|persistentsave|persistentgallery/,group:5,actions:/^open(gallery|viewer)$|^viewgallery$/},
     {name:'Visual Compare',match:/visualcompare/,group:5,actions:/^(open|launch)(visualcompare|compare|comparison|viewer|editor)$|^openexternalviewer$|^opencomparisonviewer$/},
     {name:'Experiment Studio',match:/experimentstudio|xystudio/,group:4,actions:/^(open|launch)(experimentstudio|studio|editor|experiment|xyplot|viewer|manager)$|^openexperimenteditor$|^openxystudio$/},
@@ -215,6 +233,48 @@ function actionElement(w) {
     }
     return null;
 }
+// The VicNodes Persistent Save Image gallery uses a compound DOM widget
+// (Reset Gallery + Download All). Resolve the exact reset button, never the
+// other command and never an endpoint or synthetic mutation of the node.
+function persistentGalleryReset(n){
+    if(adapterFor(n)?.name!=='Persistent Save Image')return null;
+    for(const w of n.widgets||[]){
+        if(w.disabled||w.options?.disabled)continue;
+        if(normalize(w.name)==='galleryactions'){
+            for(const root of [w.element,w.inputEl,w.button]){
+                const controls=root?.querySelectorAll?.(BUTTON_SELECTOR)||[];
+                const b=[...controls].find(b=>normalize(b.textContent||b.getAttribute?.('aria-label'))==='resetgallery'&&typeof b.click==='function'&&!b.disabled&&b.getAttribute?.('aria-disabled')!=='true');
+                if(b)return ()=>b.click();
+            }
+        }
+        // Earlier versions exposed the reset as a standalone button.
+        if([normalize(w.name),normalize(actionName(w))].some(v=>/^(reset|clear)(gallery|galleria)(button)?$/.test(v))){
+            const b=actionElement(w);
+            if(b&&!b.disabled&&b.getAttribute?.('aria-disabled')!=='true')return ()=>b.click();
+            if(typeof w.callback==='function')return ()=>w.callback.call(w,w.value,app.canvas,n,[0,0],undefined);
+        }
+    }
+    return null;
+}
+function persistentGalleryHasImages(n){
+    return [app.nodeOutputs?.[String(n.id)]?.images,n.images,n.imgs].some(v=>Array.isArray(v)&&v.length>0);
+}
+async function resetPersistentGallery(n,alive){
+    const reset=persistentGalleryReset(n);
+    if(!reset||!alive())return false;
+    const hadImages=persistentGalleryHasImages(n),version=n.__persistentGalleryExecutionVersion;
+    await reset();
+    // DOM click returns before the asynchronous native callback finishes.
+    // Wait for its published empty preview (and, for a previously empty
+    // gallery, the native completion version). A failed reset stays visible.
+    const deadline=Date.now()+6000;
+    while(alive()){
+        if(!persistentGalleryHasImages(n)&&(hadImages||n.__persistentGalleryExecutionVersion!==version))return true;
+        if(Date.now()>=deadline)break;
+        await new Promise(resolve=>setTimeout(resolve,80));
+    }
+    return false;
+}
 function standaloneActionElement(w,dom) {
     return ![w?.element,w?.inputEl,w?.button].some(root=>root!==dom&&root?.contains?.(dom)&&root.querySelector('textarea,select,input:not([type=button]):not([type=hidden]):not([type=file]),[contenteditable=true]'));
 }
@@ -285,7 +345,7 @@ function isInputImage(n,item) {
     const ids=nodeIdentity(n);
     // Legacy fixtures/older nodes can lack a type; use the title only then.
     if (!ids.length) ids.push(normalize(title(n)));
-    return item.type==='input' || ids.some(id=>/^(vic)?load(multi)?image|^(vic)?loadvideo|^multimageload/.test(id));
+    return item.type==='input' || isVicMultiImage(n) || ids.some(id=>/^(vic)?load(multi)?image|^(vic)?loadvideo|^multimageload/.test(id));
 }
 function section(n) {
     if(noteKind(n))return GROUPS[4];
@@ -356,11 +416,66 @@ function collectImages(g, input=false) {
     return result.slice(-100);
 }
 const outputImages = g => collectImages(g,false);
+// VicNodes Load Multi Image variants use numbered filename widgets and
+// draw their own canvas preview; node.imgs is intentionally not populated.
+function isVicMultiImage(n){return nodeIdentity(n).some(id=>/^multiimageloader(?:vae)?v1$/.test(id));}
+// Both VicNodes loaders use two compound canvas widgets, not four
+// ButtonWidgets. Dispatch their original mouse handler on the correct half;
+// the loader remains responsible for slot count, wires, confirmation and masks.
+function multiImageActionState(n){
+    if(!isVicMultiImage(n))return null;
+    const s=n.__mimg;
+    if(!s||!Number.isInteger(s.current)||!Number.isInteger(s.count)||!Number.isInteger(s.max)||
+        s.count<1||s.count>s.max||s.current<0||s.current>=s.count)return null;
+    const valid=(w,name)=>w?.name===name&&typeof w.mouse==='function'&&(n.widgets||[]).includes(w)&&!w.hidden&&!w.options?.hidden&&!w.disabled&&!w.options?.disabled;
+    if(!valid(s.navigation,'Image navigation')||!valid(s.slotActions,'Image slot actions'))return null;
+    return [s.current,s.count,s.max,!!s.uploading];
+}
+function multiImageCommands(n){
+    const st=multiImageActionState(n);
+    if(!st)return [];
+    const [current,count,max,uploading]=st,s=n.__mimg;
+    const disabled=inactive(n)||uploading;
+    return [
+        {key:'previous',label:'◀ Previous',widget:s.navigation,half:0,disabled:disabled||current===0,help:'Select the previous image slot.'},
+        {key:'next',label:'Next ▶',widget:s.navigation,half:1,disabled:disabled||current>=count-1,help:'Select the next image slot.'},
+        {key:'add',label:'+ Add',widget:s.slotActions,half:0,disabled:disabled||count>=max,help:'Add an image slot and its native outputs.'},
+        {key:'remove',label:count>1?'− Remove':'− Clear',widget:s.slotActions,half:1,disabled,help:count>1?'Remove the last image slot. Connected outputs require native confirmation.':'Clear the image without removing the last slot.'}
+    ];
+}
+function multiImageSlots(n){
+    if(!isVicMultiImage(n))return null;
+    const widgets=(n.widgets||[]).map(w=>({w,slot:Number(/^image_([1-9]\d*)$/.exec(w?.name||'')?.[1])})).filter(x=>Number.isSafeInteger(x.slot)).sort((a,b)=>a.slot-b.slot);
+    const count=[n.__mimg?.count,n.properties?.mimg_count].map(Number).find(v=>Number.isInteger(v)&&v>=1);
+    // Widget visibility only identifies the currently viewed slot, not the
+    // loaded inputs. A removed slot must not reappear through stale outputs.
+    return widgets.filter(({slot,w})=>(count==null||slot<=count)&&!linked(n,w));
+}
+function selectedInputFile(value,defaultType='input'){
+    if(typeof value!=='string'||!value.trim()||/^(none|\(none\))$/i.test(value.trim()))return null;
+    const match=value.match(/\s*\[(input|output|temp)\]\s*$/i);
+    const type=match?.[1].toLowerCase()||defaultType;
+    const path=(match?value.slice(0,match.index):value).replaceAll('\\','/');
+    const parts=path.split('/'),filename=parts.pop();
+    if(!filename||/^(none|\(none\))$/i.test(filename.trim()))return null;
+    return {filename,subfolder:parts.join('/'),type};
+}
 function inputImages(g) {
     const reported=collectImages(g,true);
     const result=[];
     for(const n of nodes(g)) {
         if(inactive(n) || !isInputImage(n,{})) continue;
+        const slots=multiImageSlots(n);
+        if(slots!==null){
+            const label=title(n).replace(/\s*\[\d+\/\d+\]\s*$/,'');
+            for(const {w,slot} of slots){
+                const file=selectedInputFile(w.value);
+                if(!file)continue;
+                const url=imageUrl(file);
+                if(url)result.push({url,label:`${label} · Image ${slot} · ${file.filename}`,nodeId:String(n.id),filename:file.filename,slot});
+            }
+            continue; // Current filename widgets are authoritative, even when all are empty.
+        }
         const own=reported.filter(i=>i.nodeId===String(n.id));
         // Native LoadImage's selected filename is the authoritative input, even before a run.
         const native=nodeIdentity(n).some(id=>/^loadimage(mask|output)?$/.test(id));
@@ -381,9 +496,49 @@ function inputImages(g) {
     for(const item of reported) if(!nodes(g).some(n=>String(n.id)===item.nodeId && isInputImage(n,{}))) result.push(item);
     return result.slice(-100);
 }
+// A modal dialog is in the browser top layer; changing z-index on the native
+// toast outside it cannot make the toast visible. Temporarily host only the
+// native viewport inside Studio, retaining the original DOM/events/timers.
+const TOAST_HOST_SELECTOR='[data-testid="toast-viewport"],.p-toast';
+class NativeToastBridge {
+    constructor(root){
+        this.root=root;this.hosts=new Map();
+        const Observer=window.MutationObserver;
+        if(typeof Observer==='function'){
+            this.observer=new Observer(records=>{
+                if(records.some(m=>!this.root.contains(m.target))||[...this.hosts.keys()].some(h=>!h.isConnected))this.sync();
+            });
+            this.observer.observe(document.body,{childList:true,subtree:true});
+        }
+        this.sync();
+    }
+    sync(){
+        if(!this.root.open||!this.root.isConnected||this.root.inert)return;
+        for(const [host,anchor] of this.hosts){
+            if(!host.isConnected||!this.root.contains(host)){host.classList.remove('vs-native-toast-host');anchor.remove();this.hosts.delete(host);}
+        }
+        for(const host of document.querySelectorAll(TOAST_HOST_SELECTOR)){
+            if(this.root.contains(host)||host.closest('#'+ID)||!host.parentNode)continue;
+            // Do not take a nested duplicate when a native host wraps another.
+            if(host.parentElement?.closest(TOAST_HOST_SELECTOR))continue;
+            const anchor=document.createComment('vicnodes-studio-native-toast');
+            host.parentNode.insertBefore(anchor,host);this.hosts.set(host,anchor);
+            host.classList.add('vs-native-toast-host');this.root.append(host);
+        }
+    }
+    close(){
+        this.observer?.disconnect();
+        for(const [host,anchor] of this.hosts){
+            host.classList.remove('vs-native-toast-host');
+            if(this.root.contains(host)&&anchor.isConnected)anchor.parentNode.insertBefore(host,anchor);
+            anchor.remove();
+        }
+        this.hosts.clear();
+    }
+}
 // Native modal detection: only new or newly visible overlays, not pre-existing canvas UI.
 function visibleOverlay(e) {
-    if(!e.isConnected || e.hidden || e.id===ID || e.closest?.('#'+ID) || e.closest?.('.vs-return-native')) return false;
+    if(!e.isConnected || e.hidden || e.id===ID || e.closest?.('#'+ID) || e.closest?.('.vs-return-native') || e.closest?.(TOAST_HOST_SELECTOR)) return false;
     const style=getComputedStyle(e), r=e.getBoundingClientRect();
     return style.display!=='none' && style.visibility!=='hidden' && style.opacity!=='0' && r.width>20 && r.height>20;
 }
@@ -441,7 +596,7 @@ function nativeIdentity(path){const w=path===activePath()?workspace()?.activeWor
 // Only inspect bounded text chunks. Never alter the image or the graph.
 async function inflateText(bytes){if(typeof DecompressionStream!=='function')return null;const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();const parts=[];let size=0;try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8*1024*1024)return null;parts.push(value);}return new TextDecoder().decode(await new Blob(parts).arrayBuffer());}finally{await reader.cancel().catch(()=>{});}}
 async function pngWorkflowIdentity(file){try{if(!file||(!/\.png$/i.test(file.name||'')&&file.type!=='image/png'))return null;const signature=new Uint8Array(await file.slice(0,8).arrayBuffer());if(signature.join(',')!=='137,80,78,71,13,10,26,10')return null;let offset=8;const decoder=new TextDecoder();for(let count=0;count<20000&&offset+12<=file.size;count++){const header=new Uint8Array(await file.slice(offset,offset+8).arrayBuffer());const len=new DataView(header.buffer).getUint32(0);const kind=decoder.decode(header.slice(4));if(offset+12+len>file.size)return null;if(kind==='IEND')break;if(['tEXt','iTXt','zTXt'].includes(kind)&&len<=8*1024*1024){const data=new Uint8Array(await file.slice(offset+8,offset+8+len).arrayBuffer());const sep=data.indexOf(0);if(sep>=0&&decoder.decode(data.slice(0,sep))==='workflow'){let value;if(kind==='tEXt')value=decoder.decode(data.slice(sep+1));else if(kind==='zTXt'&&data[sep+1]===0)value=await inflateText(data.slice(sep+2));else if(kind==='iTXt'){const flag=data[sep+1],method=data[sep+2],lang=data.indexOf(0,sep+3),translated=lang<0?-1:data.indexOf(0,lang+1);if(translated>=0&&method===0)value=flag===0?decoder.decode(data.slice(translated+1)):flag===1?await inflateText(data.slice(translated+1)):null;}if(value){const id=identityOf(JSON.parse(value));if(id.shape)return id;}}}offset+=12+len;}}catch(e){console.debug('[VicNodes Studio] PNG identity unavailable',e);}return null;}
-function installImportIdentity(){const original=app.handleFile;if(typeof original!=='function'||original.vsIdentityBridge)return;const wrapped=async function(file,...args){const source=await pngWorkflowIdentity(file);const before=workspace()?.activeWorkflow,oldGraph=graph(),oldNode=nodes(oldGraph)[0];const result=await original.call(this,file,...args);const w=workspace()?.activeWorkflow,path=activePath();if(result!==false&&w&&source&&(!persistentPath(path))&&(before!==w||oldGraph!==graph()||oldNode!==nodes(graph())[0])){const live=nativeIdentity(path);if(source.shape===live.shape){importedIdentity.set(w,source);}}return result;};wrapped.vsIdentityBridge=true;app.handleFile=wrapped;}
+function installImportIdentity(){const original=app.handleFile;if(typeof original!=='function'||original.vsIdentityBridge)return;const wrapped=async function(file,...args){if(current?.alive()&&!current.suspended&&!current.builder?.open&&!switching&&(args[0]==='file_drop'||args[0]==null)){return importDroppedFiles(current,[file],args[1]?.altHeld,args);}const source=await pngWorkflowIdentity(file);const before=workspace()?.activeWorkflow,oldGraph=graph(),oldNode=nodes(oldGraph)[0];const result=await original.call(this,file,...args);const w=workspace()?.activeWorkflow,path=activePath();if(result!==false&&w&&source&&(!persistentPath(path))&&(before!==w||oldGraph!==graph()||oldNode!==nodes(graph())[0])){const live=nativeIdentity(path);if(source.shape===live.shape){importedIdentity.set(w,source);}}return result;};wrapped.vsIdentityBridge=true;app.handleFile=wrapped;}
 
 function activeIdentity(path){const live=nativeIdentity(path),w=path===activePath()?workspace()?.activeWorkflow:list(workspace()?.openWorkflows).find(w=>workflowPath(w)===path);const source=w&&importedIdentity.get(w);return !persistentPath(path)&&source?.uuid&&source.shape===live.shape?source:live;}
 function recordName(path){let a=2166136261,b=0x9e3779b9;for(const c of path){const n=c.codePointAt(0);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}const slug=path.split('/').pop().replace(/\.json$/i,'').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,60)||'workflow';return `${slug}-${(a>>>0).toString(16).padStart(8,'0')}${(b>>>0).toString(16).padStart(8,'0')}.studio.json`;}
@@ -519,7 +674,7 @@ function builderInventory(g,canvasGroups=discoverCanvasGroups(g)){
     for(const n of nodes(g)){
         const widgets=Array.isArray(n.widgets)?n.widgets:[],fields=widgets.map(w=>[w,kind(n,w)]).filter(([,k])=>k);
         const adapter=adapterFor(n),actions=actionWidgets(n,adapter),connections=connectedInputs(n,g).filter(({i})=>/prompt|positive|negative|^text$|string/i.test(i.name)||i.widget||widgets.some(w=>w.name===i.name));
-        const memberGroups=(memberships.get(n)||[]).sort((a,b)=>b.depth-a.depth||a.area-b.area||a.visualMembers.length-b.visualMembers.length||a.key.localeCompare(b.key)),parentKey=memberGroups[0]?.key??null,exec=executionFields(n).filter(f=>f.provider!=='native'||!memberGroups.length);
+        const memberGroups=(memberships.get(n)||[]).sort((a,b)=>b.depth-a.depth||a.area-b.area||a.visualMembers.length-b.visualMembers.length||a.key.localeCompare(b.key)),parentKey=memberGroups[0]?.key??null,exec=executionFields(n);
         const note=noteKind(n);
         if(note||fields.length||actions.length||adapter?.actions||connections.length||isInputImage(n,{})||executionController(n)||inactive(n)&&nativeMode(n)||parentKey&&nativeMode(n))out.push({key:nodeKey(n),n,fields,adapter,actions,connections,exec,memberGroups,parentKey,note});
     }
@@ -607,15 +762,19 @@ function makeBuilder(studio){
 
 class Studio {
     constructor() {
-        this.g = graph(); this.path=activePath(); this.suspended=false; this.handoff=null; this.fields = []; this.busy = false; this.executionPending=false; this.closed = false;
+        this.g = graph(); this.path=activePath(); this.suspended=false; this.handoff=null; this.fields = []; this.busy = false; this.refreshingModels=false; this.memoryRequest=null; this.toastBridge=null; this.executionPending=false; this.closed = false;
         this.lastImages = ''; this.lastInputs = ''; this.selected = ''; this.assets=resultSession(this.g,this.path);this.listeners=[];this.liveJob=null;this.liveURL=null;this.railOpen=railPreference;this.followLatest=true;this.autoRail=false;this.assetRenderKey=''; 
         this.root = el('dialog','vs-dialog'); this.root.id = ID;
         this.root.setAttribute('aria-label','VicNodes Studio');
         this.root.addEventListener('cancel', e => { e.preventDefault(); returnToCanvas(this); });
         this.root.addEventListener('keydown', e => {
+            if(e.target.closest?.('.vs-native-toast-host'))return;
             const f=this.fields.find(f=>f.control===e.target);
             if(f && (e.ctrlKey||e.metaKey) && !e.altKey && ['ArrowUp','ArrowDown'].includes(e.key) && (f.k==='multiline'||f.k==='text'&&section(f.n)==='Prompt')){
                 const c=f.control;e.preventDefault();e.stopImmediatePropagation();if(adjustAttention(c,e.key==='ArrowUp'?1:-1))this.commit(f);return;
+            }
+            if((e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&!e.repeat&&!e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]')&&!this.viewer?.open&&!this.builder?.open&&!this.suspended){
+                e.preventDefault();e.stopImmediatePropagation();void this.refreshModels();return;
             }
             if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(this.viewer.open)this.viewer.close();else returnToCanvas(this);return;}
             if(!e.target.closest?.('input,textarea,select,[contenteditable=true]') && ['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();this.stepImage(e.key==='ArrowRight'?1:-1);}
@@ -653,7 +812,7 @@ class Studio {
         this.viewer=el('dialog','vs-lightbox');this.viewerImg=el('img');this.viewerImg.alt='Expanded output';const viewerTools=el('div','vs-viewer-tools');this.viewerCounter=el('span','vs-viewer-counter','0 / 0');this.viewerPrev=button('←',()=>this.stepImage(-1));this.viewerNext=button('→',()=>this.stepImage(1));viewerTools.append(this.viewerCounter,this.viewerPrev,this.viewerNext,button('Save Image',()=>this.downloadSelected()),button('Close',()=>this.viewer.close()));this.viewer.append(viewerTools,this.viewerImg);this.viewer.addEventListener('cancel',e=>{e.preventDefault();this.viewer.close()});
         this.liveLabel = el('p','vs-summary','Generated and processed outputs reported by the active graph.');
         this.inputSection=el('section','vs-input-preview'); this.inputSection.hidden=true;
-        this.inputSection.append(el('h2','','Input Images'),el('p','vs-summary','Source images from Load Image nodes; not used as Workflow covers.'));
+        this.inputSection.append(el('h2','','Input Images'),el('p','vs-summary','Source images from image loaders; not used as Workflow covers.'));
         this.inputGallery=el('div','vs-input-gallery'); this.inputSection.append(this.inputGallery);this.rail.append(this.inputSection);
         right.append(rt,this.imageArea,this.imageCaption,this.nav); // Input thumbnails remain on node cards and in a separate Assets section.
         layout.append(left,right,this.rail);
@@ -663,10 +822,24 @@ class Studio {
         this.runButton = button('Run',e=>this.run(e.shiftKey?-1:0),'vs-primary');this.runButton.title='Run Workflow (Shift: queue at front)';
         this.runMode=el('select','vs-input vs-run-mode');this.runMode.setAttribute('aria-label','Auto Queue mode');this.runMode.title='Native ComfyUI Auto Queue mode';for(const [v,t] of [['disabled','Disabled'],['instant-idle','Instant'],['change','On Change']]){const o=el('option','',t);o.value=v;this.runMode.append(o);}this.runMode.addEventListener('change',()=>{const q=nativeQueueSettings();if(q){q.mode=this.runMode.value;this.syncRunControls();}});
         this.frontButton=button('Run Front',()=>this.run(-1));this.frontButton.title='Queue Workflow at the front';this.interruptButton=button('×',()=>this.interrupt(),'vs-interrupt');this.interruptButton.replaceChildren();const xIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');xIcon.setAttribute('viewBox','0 0 24 24');xIcon.setAttribute('width','16');xIcon.setAttribute('height','16');xIcon.setAttribute('aria-hidden','true');const xPath=document.createElementNS('http://www.w3.org/2000/svg','path');xPath.setAttribute('d','M6 6L18 18M18 6L6 18');xPath.setAttribute('stroke','currentColor');xPath.setAttribute('stroke-width','2');xPath.setAttribute('stroke-linecap','round');xPath.setAttribute('fill','none');xIcon.append(xPath);this.interruptButton.append(xIcon);this.interruptButton.title='Interrupt the current native execution';this.interruptButton.setAttribute('aria-label','Interrupt');
-        runTools.append(batchLabel,this.runMode,this.runButton,this.frontButton,this.interruptButton);foot.append(this.footerInfo,runTools);layout.append(foot);
+        this.refreshModelsButton=button('',()=>this.refreshModels(),'vs-refresh-models');
+        const refreshIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))refreshIcon.setAttribute(k,v);
+        const refreshPath=document.createElementNS('http://www.w3.org/2000/svg','path');refreshPath.setAttribute('d','M20 7v5h-5M20 12a8 8 0 1 0-2.34 5.66');refreshIcon.append(refreshPath);this.refreshModelsButton.append(refreshIcon);
+        this.refreshModelsButton.title='Refresh models and node definitions (R)';this.refreshModelsButton.setAttribute('aria-label','Refresh models and node definitions');this.refreshModelsButton.setAttribute('aria-keyshortcuts','R');
+        const memoryButton=(kind,path)=>{
+            const spec=MEMORY_COMMANDS[kind],b=button('',()=>this.requestMemory(kind),'vs-memory-button');
+            const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+            for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16','aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round'}))icon.setAttribute(k,v);
+            const shape=document.createElementNS('http://www.w3.org/2000/svg','path');shape.setAttribute('d',path);icon.append(shape);b.append(icon);
+            b.title=spec.help;b.setAttribute('aria-label',spec.label);return b;
+        };
+        this.unloadModelsButton=memoryButton('models','M5 3h14v12H5z M8 6h8v6H8z M2 6h3 M2 12h3 M19 6h3 M19 12h3 M12 15v7 M9 19l3 3 3-3');
+        this.freeCacheButton=memoryButton('cache','M3 6l9-4 9 4-9 4-9-4 M3 11l9 4 5-2 M3 16l9 4 M17 16l5 5 M22 16l-5 5');
+        runTools.append(batchLabel,this.runMode,this.runButton,this.frontButton,this.refreshModelsButton,this.unloadModelsButton,this.freeCacheButton,this.interruptButton);foot.append(this.footerInfo,runTools);layout.append(foot);
         this.root.append(head,layout,this.viewer); document.body.append(this.root);this.setRail(railPreference);this.syncRunControls();
         this.rebuild();this.restoreView();this.renderTabs();
-        this.root.showModal();
+        this.root.showModal();this.toastBridge=new NativeToastBridge(this.root);
         this.bindExecution();
         this.timer = setInterval(()=>this.tick(),650);
         this.tick();
@@ -674,14 +847,16 @@ class Studio {
     message(text, error=false) { this.status.textContent=text;this.status.title=text; this.status.classList.toggle('vs-error',error);this.status.dataset.tone=error?'error':/queued|submitting|waiting/i.test(text)?'queued':/complete|saved|loaded|cleared/i.test(text)?'success':/steps|running|executing|finalizing/i.test(text)?'running':'ready'; }
     saveView(){if(!this.path)return;viewSessions.set(this.path,{scroll:this.left.scrollTop,filter:this.filter.value,open:new Map((this.cards||[]).map(c=>[c.card.dataset.nodeId,{open:this.searchOpenStates?.get(c.card.dataset.nodeId)??c.card.open,mode:c.mode}])),rail:this.railOpen,auto:this.autoRail,selected:this.selected,follow:this.followLatest});}
     restoreView(){const v=viewSessions.get(this.path);if(!v)return;this.filter.value=v.filter;for(const c of this.cards||[])if(v.open.has(c.card.dataset.nodeId)){const saved=v.open.get(c.card.dataset.nodeId);if(saved.mode===c.mode)c.card.open=saved.open;}this.applyFilter();this.setRail(railPreference);this.followLatest=v.follow;if(this.allAssets().some(i=>resultKey(i)===v.selected))this.selected=v.selected;this.renderSelection();requestAnimationFrame(()=>{this.left.scrollTop=v.scroll;});}
-    renderTabs(){const opened=list(workspace()?.openWorkflows);const key=JSON.stringify(opened.map(w=>[workflowPath(w),!!w.isModified,workflowPath(w)===activePath(),executionViews.get(workflowPath(w))?.phase]));if(key===this.tabsKey)return;this.tabsKey=key;this.tabs.replaceChildren();for(const w of opened){const path=workflowPath(w);if(!path)continue;const active=path===activePath(),name=path.split('/').pop().replace(/\.json$/i,'');const tab=el('div','vs-tab'+(active?' vs-tab-active':''));const phase=executionViews.get(path)?.phase;if(phase==='running'||phase==='queued'){tab.classList.add('vs-tab-'+phase);const dot=el('span','vs-tab-run-dot');dot.title=phase==='running'?'Running':'Queued';dot.setAttribute('aria-label',dot.title);tab.append(dot);}const select=button((w.isModified?'• ':'')+name,()=>switchStudioTab(path,false),'vs-tab-name');select.title=path+(phase==='running'?' · Running':phase==='queued'?' · Queued':'');select.setAttribute('role','tab');select.setAttribute('aria-selected',String(active));const close=button('×',()=>switchStudioTab(path,true),'vs-tab-close');close.title='Close '+name;close.setAttribute('aria-label','Close '+name);tab.append(select,close);this.tabs.append(tab);if(active)requestAnimationFrame(()=>{if(tab.isConnected){const a=tab.getBoundingClientRect(),b=this.tabs.getBoundingClientRect();if(a.left<b.left)this.tabs.scrollLeft-=b.left-a.left;if(a.right>b.right)this.tabs.scrollLeft+=a.right-b.right;}});}}
+    renderTabs(){const opened=list(workspace()?.openWorkflows);const key=JSON.stringify(opened.map(w=>[workflowPath(w),!!w.isModified,workflowPath(w)===activePath(),executionViews.get(workflowPath(w))?.phase]));if(key===this.tabsKey)return;this.tabsKey=key;this.tabs.replaceChildren();for(const w of opened){const path=workflowPath(w);if(!path)continue;const active=path===activePath(),name=path.split('/').pop().replace(/\.json$/i,'');const tab=el('div','vs-tab'+(active?' vs-tab-active':''));const phase=executionViews.get(path)?.phase;if(phase==='running'||phase==='queued'){tab.classList.add('vs-tab-'+phase);const dot=el('span','vs-tab-run-dot');dot.title=phase==='running'?'Running':'Queued';dot.setAttribute('aria-label',dot.title);tab.append(dot);}const select=button((w.isModified?'• ':'')+name,()=>switchStudioTab(path,false),'vs-tab-name');select.title=path+(phase==='running'?' · Running':phase==='queued'?' · Queued':'');select.setAttribute('role','tab');select.setAttribute('aria-selected',String(active));const close=button('×',()=>switchStudioTab(path,true),'vs-tab-close');close.title='Close '+name;close.setAttribute('aria-label','Close '+name);tab.addEventListener('mousedown',e=>{if(e.button===1){e.preventDefault();e.stopPropagation();}});
+        tab.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();void switchStudioTab(path,true);});
+        tab.append(select,close);this.tabs.append(tab);if(active)requestAnimationFrame(()=>{if(tab.isConnected){const a=tab.getBoundingClientRect(),b=this.tabs.getBoundingClientRect();if(a.left<b.left)this.tabs.scrollLeft-=b.left-a.left;if(a.right>b.right)this.tabs.scrollLeft+=a.right-b.right;}});}}
 
     alive() { return !this.closed && graph() === this.g && activePath()===this.path; }
     close() {
         if (this.closed) return;
         // Explicitly commit the focused field before returning to the canvas.
         if (this.root.contains(document.activeElement)) document.activeElement.blur();
-        this.builder?.close();this.saveView();this.closed=true; this.stopHandoff(); clearInterval(this.timer); this.unbindExecution();this.clearLive();clearTimeout(this.progressHideTimer);if(this.viewer.open)this.viewer.close();
+        this.builder?.close();this.saveView();this.closed=true;this.toastBridge?.close();this.toastBridge=null; this.stopHandoff(); clearInterval(this.timer); this.unbindExecution();this.clearLive();clearTimeout(this.progressHideTimer);if(this.viewer.open)this.viewer.close();
         this.root.close(); this.root.remove(); if (current === this) current=null;
     }
     rebuild() {
@@ -691,7 +866,7 @@ class Studio {
         this.sections.replaceChildren(); this.fields=[]; this.cards=[]; this.inputSlots=new Map(); this.sideInputsKey=null;
         const all = nodes(this.g); let hidden=0, disabled=0;
         const canvasGroups=discoverCanvasGroups(this.g),inventory=builderInventory(this.g,canvasGroups), layout=readLayout(this.path), sections=layoutSections(layout,canvasGroups.length>0), groups=new Map(sections.map(x=>[x.id,[]]));
-        for(const n of all){if(noteKind(n))continue;if(inactive(n))disabled++;else {const actions=new Set(actionWidgets(n));hidden+=(n.widgets||[]).filter(w=>!kind(n,w)&&!actions.has(w)).length;}}
+        for(const n of all){if(noteKind(n))continue;if(inactive(n))disabled++;else {const actions=new Set([...actionWidgets(n),...multiImageCommands(n).map(c=>c.widget)]);hidden+=(n.widgets||[]).filter(w=>!kind(n,w)&&!actions.has(w)).length;}}
         const children=new Map();
         for(const item of inventory){const cfg=layout.nodes[item.key]||{};if(cfg.hidden)continue;const list=item.parentKey?(children.get(item.parentKey)||[]):groups.get(groupFor(item,cfg,sections));list.push({...item,cfg});if(item.parentKey)children.set(item.parentKey,list);}
         for(const group of [...groups.values(),...children.values()])group.sort((a,b)=>orderIndex(layout.order,a.key)-orderIndex(layout.order,b.key));
@@ -708,6 +883,9 @@ class Studio {
                 if(note)card.classList.add('vs-note-card');
                 if(canvasGroup)card.classList.add('vs-canvas-group');
                 const heading=el('summary','vs-node-title');
+                const memberMode=parentKey&&!canvasGroup&&exec.find(f=>f.provider==='native');
+                const memberOpt=cfg.fields?.['exec:mode']||{};
+                const memberHeader=!!memberMode&&!memberOpt.hidden&&!memberOpt.advanced;
                 if(canvasGroup){
                     heading.classList.add('vs-group-heading');heading.append(el('span','vs-group-chevron'),el('span','vs-group-title',cfg.name||title(n)));
                     const opt=cfg.fields?.['exec:group-mode']||{},f=exec.find(f=>f.provider==='canvas-group');
@@ -718,6 +896,14 @@ class Studio {
                         const badge=el('span','vs-mode-badge vs-group-mode-badge',mode==='mixed'?'Mixed':MODE_LABELS[mode]);badge.dataset.state=String(mode);heading.append(badge);
                     }
                     heading.title=(cfg.name||title(n))+' · '+canvasGroup.visualMembers.length+' nodes';
+                }else if(memberHeader){
+                    // Each grouped node retains its own compact native mode
+                    // selector in the summary even when its body is collapsed.
+                    heading.classList.add('vs-member-heading');
+                    heading.append(el('span','vs-group-chevron'),el('span','vs-member-title',cfg.name||title(n)),el('span','vs-node-id',`#${n.id}`));
+                    const control=this.executionControl(n,memberMode,memberOpt.name,null);
+                    control.classList.add('vs-group-header-mode','vs-member-header-mode');control.dataset.state=String(mode);
+                    control.addEventListener('click',e=>e.stopPropagation());heading.append(control);
                 }else{
                     heading.append(el('span','',cfg.name||title(n)),el('span','vs-node-id',`#${n.id}`));
                     if(!note&&inactive(n))heading.append(el('span','vs-mode-badge',MODE_LABELS[n.mode]));
@@ -728,7 +914,7 @@ class Studio {
                 const advanced=el('details','vs-advanced');advanced.open=advancedStates.get(String(n.id))??false;advanced.append(el('summary','','Advanced Settings'));const advancedBody=el('div','vs-advanced-body');advanced.append(advancedBody);
                 const controls=exec.map(f=>({key:f.key,exec:f})).concat(fields.map(([w,k])=>({key:'w:'+w.name,w,k})),connections.map(c=>({key:'i:'+c.i.name,c})));
                 controls.sort((a,b)=>orderIndex(cfg.fieldOrder||[],a.key)-orderIndex(cfg.fieldOrder||[],b.key));
-                for(const item of controls){const opt=cfg.fields?.[item.key]||{};if(opt.hidden||canvasGroup&&item.exec&&!opt.advanced)continue;const dest=opt.advanced?advancedBody:body;if(item.exec){dest.append(this.executionControl(n,item.exec,opt.name,canvasGroup));continue;}if(item.w){dest.append(this.field(n,item.w,item.k,opt.name));continue;}
+                for(const item of controls){const opt=cfg.fields?.[item.key]||{};if(opt.hidden||canvasGroup&&item.exec&&!opt.advanced||memberHeader&&item.exec?.provider==='native')continue;const dest=opt.advanced?advancedBody:body;if(item.exec){dest.append(this.executionControl(n,item.exec,opt.name,canvasGroup));continue;}if(item.w){dest.append(this.field(n,item.w,item.k,opt.name));continue;}
                 const {i,source,output}=item.c;
                     const linkedRow=el('div','vs-linked');
                     const label=el('span','vs-field-label',`${opt.name||pretty(i.name)} · Connected`); applyHelp(label,help(n,{name:i.name}));
@@ -745,11 +931,25 @@ class Studio {
                 }
                 if(!canvasGroup){
                     const tools=el('div','vs-native-tools');
-                    if(actions.length)tools.append(el('span','vs-native-label','Native Tools'));
+                    const slotActions=multiImageCommands(n);
+                    if(actions.length||slotActions.length)tools.append(el('span','vs-native-label','Native Tools'));
+                    if(slotActions.length){
+                        for(let i=0;i<slotActions.length;i+=2){
+                            const row=el('div','vs-multi-image-actions');
+                            for(const command of slotActions.slice(i,i+2)){
+                                const b=button(command.label,()=>this.runMultiImageCommand(n,command),'vs-native-action');
+                                b.disabled=command.disabled;b.title=command.help;
+                                row.append(b);
+                            }
+                            tools.append(row);
+                        }
+                    }
                     for(const w of actions) { const b=button(displayAction(w),e=>this.openNative(n,w,e),'vs-native-action'); applyHelp(b,help(n,w)); b.disabled=inactive(n); tools.append(b); }
                     tools.append(button('Open Node on Canvas',()=>this.openNative(n,null),'vs-native-action'));
                     if(actions.length)tools.append(el('p','vs-summary','Native editors open over Studio when supported.')); 
-                    if(dropLoader(n))tools.append(el('p','vs-drop-hint','Drop an image onto this panel to load it.'));body.append(tools);
+                    if(dropLoader(n))tools.append(el('p','vs-drop-hint','Drop an image onto this panel to load it.'));
+                    const preview=this.inputSlots.get(String(n.id));
+                    if(slotActions.length&&preview)body.insertBefore(tools,preview);else body.append(tools);
                 }
                 card.append(body);container.append(card);
                 const item={card,sectionEl,mode,parentKey,canvasGroup:!!canvasGroup,search:[cfg.name,title(n),n.type,...Object.values(cfg.fields||{}).map(x=>x.name||''),...exec.map(f=>f.label),mode==='mixed'?'Mixed':MODE_LABELS[mode],...fields.map(([w])=>w.name),...actions.map(actionName),note?noteText(n):'',...connections.map(c=>`${c.i.name} ${c.source?title(c.source):''}`)].join(' ').toLowerCase()}; this.cards.push(item);
@@ -760,7 +960,7 @@ class Studio {
         }
         this.summary.textContent=`${all.length} nodes · ${this.fields.length} editable controls · ${hidden} linked or unsupported widgets · ${disabled} muted/bypassed nodes${inventory.some(i=>layout.nodes[i.key]?.hidden)?' · Custom layout':''}`;
         if (!this.cards.length) this.sections.append(el('div','vs-notice','No supported editable controls found. Return to the canvas for custom widgets.'));
-        this.runButton.disabled=this.busy || this.executionPending || !all.length;
+        this.runButton.disabled=this.busy || this.executionPending || this.refreshingModels || !!this.memoryRequest || !all.length;
         this.structureKey=graphSignature(this.g,canvasGroups);this.applyFilter(); this.refreshImages(); this.refreshInputs();
         this.left.scrollTop=scroll[0];this.right.scrollTop=scroll[1];this.layout.scrollTop=scroll[2];
     }
@@ -813,7 +1013,7 @@ class Studio {
         control.setAttribute('aria-label',title(n)+': '+(customName||f.label));
         control.addEventListener('change',async()=>{
             const value=modeSelect?Number(control.value):control.checked;
-            const canApply=()=>this.alive()&&!this.busy&&!this.suspended&&(canvasGroup?true:nodes(this.g).includes(n));
+            const canApply=()=>this.alive()&&!this.busy&&!this.refreshingModels&&!this.suspended&&(canvasGroup?true:nodes(this.g).includes(n));
             if(!canApply()||this.executionPending){if(this.alive())this.rebuild();return;}
             this.executionPending=true;this.syncRunControls();control.disabled=true;
             try{
@@ -904,8 +1104,27 @@ class Studio {
         if(!this.suspended || this.closed)return;
         const scroll=this.handoff?.scroll; this.stopHandoff(); this.suspended=false;
         if(!this.alive()){this.close();return;}
-        try { if(this.root.open)this.root.close();this.root.showModal(); this.rebuild(); if(scroll){this.left.scrollTop=scroll[0];this.right.scrollTop=scroll[1];this.layout.scrollTop=scroll[2];} const state=executionViews.get(this.path);if(state&&['running','queued'].includes(state.phase))this.applyExecution(state);else this.message('Ready · active Workflow'); }
+        try { if(this.root.open)this.root.close();this.root.showModal();this.toastBridge??=new NativeToastBridge(this.root); this.rebuild(); if(scroll){this.left.scrollTop=scroll[0];this.right.scrollTop=scroll[1];this.layout.scrollTop=scroll[2];} const state=executionViews.get(this.path);if(state&&['running','queued'].includes(state.phase))this.applyExecution(state);else this.message('Ready · active Workflow'); }
         catch(err){this.close();notifyLibraryError(err);}
+    }
+    runMultiImageCommand(n,command) {
+        if(!this.alive()||this.busy||this.suspended||!nodes(this.g).includes(n))return;
+        const live=multiImageCommands(n).find(c=>c.key===command.key&&c.widget===command.widget&&c.label===command.label);
+        if(!live||live.disabled)return;
+        const w=live.widget,width=n.size?.[0]||290;
+        if(!Number.isFinite(width)||width<=30)return;
+        // Original v1.2.1 hit rectangles: margin 12, gap 6, height 20.
+        // Use centers in node-local coordinates, independent of canvas zoom.
+        const half=(width-30)/2, x=12+half/2+live.half*(half+6);
+        const y=(Number.isFinite(w.y)?w.y:0)+10;
+        try{
+            this.g.beforeChange?.();
+            w.mouse.call(w,{type:'pointerdown',button:0},[x,y],n);
+        }catch(err){this.message('Image slot action failed; inspect the native node.',true);notifyLibraryError(err);}
+        finally{
+            this.g.afterChange?.();this.g.change?.();app.canvas?.setDirty?.(true,true);
+            if(this.alive())this.rebuild();
+        }
     }
     openNative(n,w,event) {
         if(!this.alive() || this.busy || this.suspended || (w&&inactive(n)) || !nodes(this.g).includes(n)) return;
@@ -930,7 +1149,7 @@ class Studio {
         // Keep the same Studio instance and its DOM; suspend only the modal top layer.
         const scroll=[this.left.scrollTop,this.right.scrollTop,this.layout.scrollTop];
         const before=new Set(nativeOverlays());
-        this.suspended=true; this.root.close();this.root.classList.add('vs-handoff');this.root.show();this.root.inert=true;
+        this.suspended=true;this.toastBridge?.close();this.toastBridge=null; this.root.close();this.root.classList.add('vs-handoff');this.root.show();this.root.inert=true;
         const returnButton=button('Return to Studio',()=>this.resumeNative(),'vs-return-native');
         const canvasButton=button('Use canvas',()=>{this.root.close();for(const e of h.promoted)e.classList.remove('vs-native-front');h.canvas=true;},'vs-return-native vs-use-canvas');document.body.append(canvasButton);returnButton.hidden=true;canvasButton.hidden=true;
         document.body.append(returnButton);
@@ -969,7 +1188,7 @@ class Studio {
     }
     markDrop(card){if(this.dropCard===card)return;this.dropCard?.classList.remove('vs-drop-target');this.dropCard=card;card?.classList.add('vs-drop-target');}
     async handleDrop(event){
-        if(!this.alive()||this.busy||switching||this.dropping)return;
+        if(!this.alive()||this.busy||this.refreshingModels||this.memoryRequest||switching||this.dropping)return;
         const files=Array.from(event.dataTransfer?.files||[]);if(!files.length)return;
         const card=event.target.closest?.('.vs-node[data-drop-image]'),n=card&&nodes(this.g).find(n=>String(n.id)===card.dataset.nodeId);
         if(!n){await importDroppedFiles(this,files,event.altKey);return;}
@@ -1052,7 +1271,7 @@ class Studio {
         if(src){if(this.preview.getAttribute('src')!==src)this.preview.src=src;this.preview.hidden=false;this.empty.hidden=true;}else{this.preview.hidden=true;this.preview.removeAttribute('src');this.empty.hidden=false;}
         this.imageCaption.textContent=live?'Live sampling preview · not a saved output':item?.label||'No image outputs reported by the active graph.';
         this.counter.textContent=idx>=0?`${idx+1} / ${all.length}`:'0 / 0';this.prev.disabled=idx<=0;this.next.disabled=idx<0||idx>=all.length-1;this.viewerCounter.textContent=this.counter.textContent;this.viewerPrev.disabled=this.prev.disabled;this.viewerNext.disabled=this.next.disabled;
-        this.expand.disabled=!item||live;this.download.disabled=!item||live;this.saveAll.disabled=!all.length;this.clearAll.disabled=!all.length||this.clearing;this.liveToggle.hidden=!this.liveJob||!liveEnabled();
+        this.expand.disabled=!item||live;this.download.disabled=!item||live;this.saveAll.disabled=!all.length;this.clearAll.disabled=!all.length||this.clearing;this.liveToggle.hidden=!this.liveJob||!liveEnabled();const following=!this.liveToggle.hidden&&this.followLatest;this.liveToggle.classList.toggle('vs-assets-active',following);this.liveToggle.setAttribute('aria-pressed',String(following));
         for(const b of this.gallery.querySelectorAll('.vs-thumb'))b.classList.toggle('vs-selected',b.dataset.key===this.selected&&!live);
         if(this.viewer.open&&item&&this.viewerImg.getAttribute('src')!==item.url)this.viewerImg.src=item.url;
     }
@@ -1065,25 +1284,85 @@ class Studio {
         if(this.clearing||!this.alive()||!this.allAssets().length)return;
         if(!confirm('Clear this Workflow’s gallery? Saved image files and input images will not be deleted. Persistent galleries may be shared with other Workflows.'))return;
         this.clearing=true;this.clearAll.disabled=true;
-        // Keep a session-local tombstone for old outputs so polling cannot restore them.
-        this.assets.suppressed??=new Set();for(const item of [...this.allAssets(),...outputImages(this.g)])this.assets.suppressed.add(resultKey(item));
-        const ids=new Set(this.allAssets().map(i=>i.nodeId));let missed=0;
+        // Ordinary Save Image and other outputs are hidden only in this Studio
+        // session. Persistent Save Image owns its actual gallery state.
+        const raw=outputImages(this.g),observed=[...this.allAssets(),...raw],ids=new Set(observed.map(i=>i.nodeId));
+        const persistent=nodes(this.g).filter(n=>adapterFor(n)?.name==='Persistent Save Image'&&(ids.has(String(n.id))||persistentGalleryHasImages(n)));
+        const persistentIds=new Set(persistent.map(n=>String(n.id)));
+        this.assets.suppressed??=new Set();
+        for(const item of observed)if(!persistentIds.has(item.nodeId))this.assets.suppressed.add(resultKey(item));
+        let missed=0;
         try{
-            for(const n of nodes(this.g)){
-                if(!ids.has(String(n.id))||adapterFor(n)?.name!=='Persistent Save Image')continue;
-                const w=(n.widgets||[]).find(w=>!w.disabled&&!w.options?.disabled&&[normalize(w.name),normalize(actionName(w))].some(v=>/^(reset|clear)(gallery|galleria)(button)?$/.test(v))&&(typeof w.callback==='function'||actionElement(w)));
-                if(!w){missed++;continue;}
-                try{const dom=actionElement(w);if(dom)dom.click();else await w.callback.call(w,w.value,app.canvas,n,[0,0],undefined);}catch(e){console.warn('[VicNodes Studio] reset gallery failed',e);missed++;}
+            // Run each original reset at most once; a failure leaves that
+            // native gallery visible instead of pretending it was cleared.
+            for(const n of persistent){
+                const alive=()=>this.alive()&&nodes(this.g).includes(n);
+                if(!alive())break;
+                try{if(!await resetPersistentGallery(n,alive))missed++;}
+                catch(e){console.warn('[VicNodes Studio] reset gallery failed',e);missed++;}
             }
-            this.assets.groups=[];this.assets.snapshot=new Map();this.selected='';this.followLatest=true;if(this.viewer.open)this.viewer.close();this.refreshImages();
-            this.message(missed?'Studio gallery cleared · some native resets unavailable':'Gallery cleared · saved files retained',missed>0);
-        }finally{this.clearing=false;this.renderSelection();}
+            for(const group of this.assets.groups)group.items=group.items.filter(i=>persistentIds.has(i.nodeId));
+            this.assets.groups=this.assets.groups.filter(g=>g.items.length);
+            if(this.alive()){
+                this.selected='';this.followLatest=true;if(this.viewer.open)this.viewer.close();this.refreshImages();
+                this.message(missed?'Studio outputs cleared · some persistent galleries could not be reset':'Gallery cleared · saved files retained',missed>0);
+            }
+        }finally{this.clearing=false;if(this.alive())this.renderSelection();}
+    }
+    async refreshModels(){
+        if(!this.alive()||this.suspended||this.busy||this.executionPending||this.refreshingModels||this.memoryRequest||switching)return;
+        const refresh=nativeRefreshAction();
+        if(!refresh){this.message('Native model refresh unavailable on this frontend.',true);return;}
+        if(this.root.contains(document.activeElement))document.activeElement.blur();
+        if(!this.alive())return;
+        this.refreshingModels=true;this.syncRunControls();
+        if(!this.liveJob&&executionViews.get(this.path)?.phase!=='queued')this.message('Refreshing models and node definitions…');
+        try{
+            const result=await refresh();
+            if(!this.alive())return;
+            if(result===false)throw Error('ComfyUI refused to refresh node definitions.');
+            this.rebuild();
+            if(!this.liveJob&&executionViews.get(this.path)?.phase!=='queued')this.message('Models and node definitions refreshed');
+        }catch(e){
+            console.warn('[VicNodes Studio] native refresh failed',e);
+            if(this.alive())this.message('Model refresh failed · inspect ComfyUI.',true);
+        }finally{
+            this.refreshingModels=false;if(this.alive())this.syncRunControls();
+        }
+    }
+    async requestMemory(kind){
+        const spec=MEMORY_COMMANDS[kind];
+        if(!spec||!this.alive()||this.suspended||switching||this.busy||this.executionPending||this.refreshingModels||this.memoryRequest||nativeRunActive())return;
+        const command=nativeCommandAction(spec.id);
+        if(!command){this.message('Native memory command unavailable on this frontend.',true);return;}
+        this.memoryRequest=kind;this.syncRunControls();
+        try{
+            this.message(spec.label+' requested');
+            const result=await command();
+            if(result===false&&this.alive())this.message(spec.label+' was refused by ComfyUI.',true);
+        }catch(e){
+            console.warn('[VicNodes Studio] native memory command failed',e);
+            if(this.alive())this.message(spec.label+' failed · inspect ComfyUI.',true);
+        }finally{
+            this.memoryRequest=null;if(this.alive())this.syncRunControls();
+        }
     }
     syncRunControls(){
         const q=nativeQueueSettings();if(q&&document.activeElement!==this.batchCount)this.batchCount.value=String(batchValue(q.batchCount));
         this.runMode.disabled=!q||this.busy;this.runMode.value=q?.mode==='instant-running'?'instant-idle':q?.mode??'disabled';this.runMode.title=q?'Native ComfyUI Auto Queue mode':'Auto Queue unavailable on this frontend; manual Run remains available';
-        this.runButton.disabled=this.busy||this.executionPending||!nodes(this.g).length;this.frontButton.disabled=this.runButton.disabled;
-        this.interruptButton.disabled=!(activeSocketJob||[...executionViews.values()].some(v=>v.phase==='running')); 
+        this.runButton.disabled=this.busy||this.executionPending||this.refreshingModels||!!this.memoryRequest||!nodes(this.g).length;this.frontButton.disabled=this.runButton.disabled;
+        const refreshAvailable=!!nativeRefreshAction();
+        this.refreshModelsButton.disabled=!refreshAvailable||this.busy||this.executionPending||this.refreshingModels||!!this.memoryRequest;
+        this.refreshModelsButton.title=this.refreshingModels?'Refreshing models and node definitions…':refreshAvailable?'Refresh models and node definitions (R)':'Native model refresh unavailable on this frontend';
+        this.refreshModelsButton.classList.toggle('vs-refreshing',this.refreshingModels);this.refreshModelsButton.setAttribute('aria-busy',String(this.refreshingModels));
+        const running=nativeRunActive();
+        for(const [kind,b] of [['models',this.unloadModelsButton],['cache',this.freeCacheButton]]){
+            const spec=MEMORY_COMMANDS[kind],available=!!nativeCommandAction(spec.id),pending=this.memoryRequest===kind;
+            b.disabled=!available||this.busy||this.executionPending||this.refreshingModels||!!this.memoryRequest||running;
+            b.title=!available?spec.label+' unavailable on this frontend':pending?spec.label+' requested…':running?spec.help+' Wait until generation finishes.':spec.help;
+            b.setAttribute('aria-busy',String(pending));
+        }
+        this.interruptButton.disabled=!running; 
     }
     async interrupt(){
         const q=nativeQueueSettings();if(q?.mode==='instant-running')q.mode='instant-idle';
@@ -1117,11 +1396,12 @@ class Studio {
     tick() {
         if(!this.alive()) { this.close(); return; }
         if(this.suspended)return;
+        this.toastBridge?.sync();
         if((!this.sections.contains(document.activeElement)||!document.activeElement?.matches('textarea,input:not([type=checkbox]):not([type=button]),select:not(.vs-mode-select)'))&&graphSignature(this.g)!==this.structureKey)this.rebuild();
         this.fields.forEach(f=>this.syncField(f));this.syncRunControls();if(!liveEnabled()){this.clearLive();this.lastLiveBlob=null;}else{const state=executionViews.get(this.path);if(state?.phase==='running'&&state.blob&&this.lastLiveBlob!==state.blob){this.lastLiveBlob=state.blob;this.showLive(state.blob);}}this.renderTabs();this.refreshImages(); this.refreshInputs();
     }
     async run(number=0) {
-        if(this.busy || this.executionPending || !this.alive() || !nodes(this.g).length) return;
+        if(this.busy || this.executionPending || this.refreshingModels || this.memoryRequest || !this.alive() || !nodes(this.g).length) return;
         if(this.root.contains(document.activeElement)) document.activeElement.blur();
         const count=batchValue(this.batchCount.value);const q=nativeQueueSettings();fallbackBatch=count;if(q)q.batchCount=count;this.batchCount.value=String(count);this.busy=true; this.syncRunControls();this.progressBox.hidden=false;this.progressBar.removeAttribute('value'); this.message('Submitting to native ComfyUI queue…');const pending={path:this.path,graph:this.g};pendingSubmission=pending;const prior=executionViews.get(this.path);
         try {
@@ -1239,7 +1519,7 @@ async function activateWorkflow(entry) {
     if(activePath()!==entry.path) throw new Error('ComfyUI did not activate the requested Workflow.');
 }
 async function switchStudioTab(path,closeTab){
-    if(switching||!current||current.busy||current.suspended)return;
+    if(switching||!current||current.busy||current.refreshingModels||current.memoryRequest||current.suspended)return;
     const original=current, entry=entries().find(e=>e.path===path&&e.open);if(!entry)return;
     if(!closeTab&&entry.active)return;
     const command=list(app.extensionManager?.command?.commands).find(c=>c.id==='Workspace.CloseWorkflow')?.function;
@@ -1260,14 +1540,26 @@ async function switchStudioTab(path,closeTab){
     }catch(error){failure=error;notifyLibraryError(error);}
     finally{clearInterval(observer);for(const e of raised)e.classList.remove('vs-native-front');switching=false;await openStudio();curtain.remove();if(failure)current?.message(String(failure.message||failure),true);}
 }
-async function importDroppedFiles(original,files,altHeld){
-    if(switching||!original.alive()||typeof app.handleFile!=='function'){original.message('Native file import unavailable.',true);return;}
+async function importDroppedFiles(original,files,altHeld,nativeArgs=null){
+    if(switching||!original.alive()||original.refreshingModels||original.memoryRequest||typeof app.handleFile!=='function'){original.message('Native file import unavailable.',true);return false;}
     switching=true;original.dropping=true;original.saveView();const curtain=el('div','vs-switch-curtain');document.body.append(curtain);
-    let failure=null;const before=new Set(nativeOverlays()),raised=new Set();const observer=setInterval(()=>{for(const e of nativeOverlays().filter(e=>!before.has(e)&&e!==curtain&&!e.contains(curtain))){if(!e.closest('.vs-switch-curtain')){e.classList.add('vs-native-front');raised.add(e);}}},80);
-    try{if(original.root.contains(document.activeElement))document.activeElement.blur();original.close();
-        if(files.length>1&&files.every(imageFile)&&typeof app.handleFileList==='function')await app.handleFileList(files,'file_drop');
-        else for(const f of files){const result=await app.handleFile(f,'file_drop',{initiator:'user',altHeld:!!altHeld});if(result===false)throw Error('Native file import was cancelled or refused.');}
-    }catch(error){failure=error;notifyLibraryError(error);}finally{clearInterval(observer);for(const e of raised)e.classList.remove('vs-native-front');switching=false;await openStudio();curtain.remove();if(failure)current?.message(String(failure.message||failure),true);}
+    let failure=null,result;const before=new Set(nativeOverlays()),raised=new Set();const observer=setInterval(()=>{for(const e of nativeOverlays().filter(e=>!before.has(e)&&e!==curtain&&!e.contains(curtain))){if(!e.closest('.vs-switch-curtain')){e.classList.add('vs-native-front');raised.add(e);}}},80);
+    try{
+        if(original.root.contains(document.activeElement))document.activeElement.blur();original.close();
+        if(files.length>1&&files.every(imageFile)&&typeof app.handleFileList==='function')result=await app.handleFileList(files,'file_drop');
+        else for(const f of files){
+            // The native importer parses metadata, creates/activates a fresh
+            // Workflow and retains the original open draft. No graph cloning.
+            result=await app.handleFile(f,nativeArgs?.[0]??'file_drop',{...nativeArgs?.[1],initiator:'user',altHeld:!!altHeld,newWorkflow:true},...(nativeArgs?.slice(2)||[]));
+            if(result===false)break;
+        }
+    }catch(error){failure=error;result=false;notifyLibraryError(error);}
+    finally{
+        clearInterval(observer);for(const e of raised)e.classList.remove('vs-native-front');
+        try{await openStudio();if(failure)current?.message(String(failure.message||failure),true);else if(result===false)current?.message('Native file import cancelled or refused.',true);}
+        finally{switching=false;curtain.remove();}
+    }
+    return result;
 }
 function notifyLibraryError(error) {
     console.error('[VicNodes Studio] Workflow Library',error);
@@ -1357,7 +1649,7 @@ class WorkflowLibrary {
 }
 function openLibrary(){
     if(switching||library&&!library.closed)return;
-    if(current?.busy){current.message('Wait for the native queue submission to finish.',true);return;}
+    if(current?.busy||current?.refreshingModels||current?.memoryRequest){current.message('Wait for the current native operation to finish.',true);return;}
     current?.close();
     try{library=new WorkflowLibrary();rememberDedicatedView(null);}catch(error){document.getElementById(ID)?.remove();notifyLibraryError(error);}
 }
@@ -1381,7 +1673,7 @@ function directEntry(path){return safeWorkflowPath(path)?entries().find(e=>e.pat
 function dedicatedURL(path=null){const u=new URL(window.location.href);u.search='';u.hash='';u.username='';u.password='';const target=directEntry(path);u.searchParams.set(MODE_PARAM,target?'workflow':'library');if(target)u.searchParams.set(PATH_PARAM,target.path);return u.href;}
 function rememberDedicatedView(path){if(!dedicatedMode)return;try{const u=new URL(window.location.href),target=directEntry(path);u.searchParams.set(MODE_PARAM,target?'workflow':'library');if(target)u.searchParams.set(PATH_PARAM,target.path);else u.searchParams.delete(PATH_PARAM);history.replaceState(history.state,'',u.href);}catch(e){console.debug('[VicNodes Studio] URL update unavailable',e);}}
 function leaveDedicated(){if(!dedicatedMode)return;dedicatedMode=false;launchDone=true;reopenNativeView=null;clearTimeout(launchTimer);clearTimeout(reopenTimer);try{const u=new URL(window.location.href);u.searchParams.delete(MODE_PARAM);u.searchParams.delete(PATH_PARAM);history.replaceState(history.state,'',u.href);}catch{}}
-function returnToCanvas(view){leaveDedicated();view?.close();}
+function returnToCanvas(view){reopenNativeView=null;clearTimeout(reopenTimer);leaveDedicated();view?.close();}
 function openDedicatedWindow(path=null){const target=directEntry(path);if(target?.modified&&!confirm('This link opens a separate ComfyUI session. Save your Workflow first if you need the current unsaved changes. Open anyway?'))return;try{window.open(dedicatedURL(target?.path??null),'_blank','popup,noopener,noreferrer');}catch(e){notifyLibraryError(e);}}
 function windowToolsButton(root,getPath){const b=button('Window',()=>showWindowTools(root,getPath()),'vs-window-button');b.title='Open a dedicated Studio window or copy a direct link';b.setAttribute('aria-label','Independent Studio');return b;}
 function showWindowTools(root,path){const target=directEntry(path);const d=childDialog(root,'vs-cover-dialog vs-window-dialog','Independent Studio');const head=el('div','vs-builder-head');head.append(el('h2','','Independent Studio'),button('Close',()=>d.close()));const body=el('div','vs-cover-body');body.append(el('p','vs-summary','Open Studio directly in a new browser window, using the same ComfyUI server and installed nodes. A new window is a separate native frontend session; unsaved changes and live view state are not transferred. Save your Workflow first, and avoid editing the same Workflow in two windows.'));
@@ -1402,7 +1694,7 @@ async function bootDedicated(){if(launchDone||launchBusy||!dedicatedMode)return;
     }catch(e){switching=false;openLibrary();notifyLibraryError(e);if(library){library.status.textContent=String(e.message||e);library.status.classList.add('vs-error');library.root.querySelector('.vs-library-body')?.prepend(el('p','vs-notice',String(e.message||e)));}}
     finally{switching=false;launchBusy=false;}
 }
-function restoreDedicatedAfterLoad(){if(!reopenNativeView||!dedicatedMode)return;clearTimeout(reopenTimer);const deadline=Date.now()+30000;const retry=()=>{if(!reopenNativeView||!dedicatedMode)return;if(Date.now()>deadline){reopenNativeView=null;return;}if(nativeLoading||switching||nativeModalOpen()){reopenTimer=setTimeout(retry,350);return;}const view=reopenNativeView;reopenNativeView=null;if(view==='library')openLibrary();else void openStudio();};reopenTimer=setTimeout(retry,350);}
+function restoreDedicatedAfterLoad(){if(!reopenNativeView)return;clearTimeout(reopenTimer);const deadline=Date.now()+30000;const retry=()=>{if(!reopenNativeView)return;if(Date.now()>deadline){reopenNativeView=null;return;}if(nativeLoading||switching||nativeModalOpen()){reopenTimer=setTimeout(retry,350);return;}const view=reopenNativeView;reopenNativeView=null;if(view==='library')openLibrary();else void openStudio();};reopenTimer=setTimeout(retry,350);}
 function loadStyle() {
     if(document.getElementById(`${ID}-style`)) return;
     const link=el('link'); link.id=`${ID}-style`; link.rel='stylesheet'; link.href=new URL('./studio.css',import.meta.url).href; document.head.append(link);
@@ -1416,7 +1708,7 @@ app.registerExtension({
     getCanvasMenuItems(){return [{content:'Open in VicNodes Studio',callback:openStudio},{content:'VicNodes Workflow Library',callback:openLibrary}];},
     beforeRegisterNodeDef(nodeType,nodeData){if(nodeData?.name)nodeDefs.set(nodeData.name,nodeData);if(nodeType?.comfyClass)nodeDefs.set(nodeType.comfyClass,nodeData);},
     setup(){loadStyle();installExecution();installImportIdentity(); console.info(`[VicNodes Studio] v${VERSION} ready`);scheduleDedicatedBoot();},
-    beforeLoadGraph(){nativeLoading=true;if(dedicatedMode&&launchDone&&!launchBusy&&!switching){if(current&&!current.closed)reopenNativeView='studio';else if(library&&!library.closed)reopenNativeView='library';}current?.close();library?.close();},
+    beforeLoadGraph(){nativeLoading=true;if(!launchBusy&&!switching){if(current&&!current.closed)reopenNativeView='studio';else if(dedicatedMode&&launchDone&&library&&!library.closed)reopenNativeView='library';}current?.close();library?.close();},
     afterLoadGraph(){nativeLoading=false;scheduleDedicatedBoot();restoreDedicatedAfterLoad();},
-    onGraphLoadError(){nativeLoading=false;reopenNativeView=null;scheduleDedicatedBoot();}
+    onGraphLoadError(){nativeLoading=false;scheduleDedicatedBoot();restoreDedicatedAfterLoad();}
 });

@@ -16,7 +16,20 @@ It uses the native ComfyUI frontend, live graph, execution engine and user stora
 
 ## Latest release
 
-### 1.1
+### 1.1.1
+Native Integration, Workflow Controls & Usability Improvements:
+- Load Multi Image & Load Multi Image Encoded: Added input image previews to node panels and Assets, including support for multiple populated image slots.
+- Multi-Image Controls: Integrated native Previous, Next, Add, Remove, Clear and Upload/Replace actions, preserving original callbacks and slot management.
+- Persistent Save Image: The Assets Clear All action now also resets the native Persistent Save Image gallery. Standard Save Image nodes retain their original behavior.
+- Workflow Image Import: Dragging an image containing Workflow metadata into Studio opens it in a new Workflow tab without leaving the Studio interface.
+- Individual Node Execution Modes: Added independent Active, Muted and Bypassed controls for nodes inside groups, while preserving collective group controls and Studio Builder customization.
+- Refresh Models: Added a dedicated refresh button and support for the native R keyboard shortcut.
+- Memory Management: Integrated native Unload Models and Free Model and Node Cache commands, with dedicated icons and tooltips.
+- Native Notifications: ComfyUI notifications are now displayed above Studio on supported frontends, preserving their original appearance and behavior.
+- Workflow Tab Management: Added middle-mouse-button support for closing Workflow tabs, respecting native unsaved-change confirmations.
+- Visual Improvements: Added a blue highlight to the active Live Preview button, consistent with the Assets button, and improved toolbar alignment.
+
+### 1.1.0
 - Universal Button Detection for standard and third-party widgets.
 - Preserved native adapters, original callbacks, dialog handoff and automatic return for simple actions.
 - Aligned sidebar padding.
@@ -33,10 +46,10 @@ It uses the native ComfyUI frontend, live graph, execution engine and user stora
 | Native integration | Edit original widget values and open supported custom editors over Studio. |
 | Universal Button Detection (v1.1) | Discover standard, custom canvas and unambiguous DOM buttons from third-party nodes without requiring a dedicated adapter. |
 | Execution Controls | Native node and canvas group modes, rgthree Fast Muter / Bypasser and Fast Groups Control (VicNodes), including inactive node panels. |
-| Workflow tabs | Switch and close native Workflow tabs, with active, queued and running indicators. |
-| Generation controls | Native queue, Batch Count, Run, Run Front, interrupt and supported Auto Queue modes. |
+| Workflow tabs | Switch and close native Workflow tabs (including middle-click), with active, queued and running indicators. |
+| Generation controls | Native queue, Batch Count, Run, Run Front, model refresh, memory management, interrupt and supported Auto Queue modes. |
 | Live Preview | Native sampling previews, compact header progress and execution status. |
-| Assets | Newest-first output groups, batch counts, observed run durations, image viewer and downloads. |
+| Assets | Newest-first output groups, batch counts, observed run durations, image viewer and downloads; separate input previews for native and VicNodes image loaders. |
 | Workflow notes | Read-only native Note and MarkdownNote panels, including formatted Markdown and safe links. |
 | Studio Builder | Customize sections, node order, labels and control visibility without changing the graph. |
 | Independent Studio | Open the Library or a saved Workflow in a new browser window/tab or through a direct link. |
@@ -54,9 +67,13 @@ It uses the native ComfyUI frontend, live graph, execution engine and user stora
 
 ![VicNodes Studio Library](./images/example2.png)
 
-Browse saved Workflows, open tabs and temporary Workflows; search by name/path or filter by folder. **Open Studio** opens the graphical interface, while **Open Workflow** returns to the native canvas. Native tab activation and close commands preserve unsaved edits when supported. The Library does not rename, delete or overwrite Workflow files. Refresh updates the library and saved Builder profiles; modified native tabs are not forcibly reloaded.
+Browse saved Workflows, open tabs and temporary Workflows; search by name/path or filter by folder. **Open Studio** opens the graphical interface, while **Open Workflow** returns to the native canvas. Native tab activation and close commands preserve unsaved edits when supported. The Library does not rename, delete or overwrite Workflow files.
 
-The header mirrors native open Workflow tabs. The selected tab is blue, running jobs are green, and queued jobs are amber when native job ownership is available. Overflow scrolls horizontally. Each Workflow retains its Studio search, collapsed panels, scroll and selected image during the session.
+Drop a generated image with embedded Workflow metadata onto free space in Studio to import it through ComfyUI’s native file handler. Studio requests a new native Workflow tab, keeps the previous draft/tab open, and opens the imported Workflow directly in Studio (including its prompt controls). The native canvas is covered during the import. Dropping onto a supported image loader still loads an input image instead. Images without Workflow metadata and multi-image drops retain native media-import behavior. New-tab creation depends on the installed frontend supporting the native `newWorkflow` option.
+
+Refresh updates the library and saved Builder profiles; modified native tabs are not forcibly reloaded.
+
+The header mirrors native open Workflow tabs. The selected tab is blue, running jobs are green, and queued jobs are amber when native job ownership is available. Overflow scrolls horizontally. Middle-click a Workflow tab to close it exactly as with its X button; native save/discard/cancel behavior is preserved. Each Workflow retains its Studio search, collapsed panels, scroll and selected image during the session.
 
 Cards display explicitly chosen covers only. Long names and paths are truncated with full text available on hover. Running a Workflow never creates an automatic cover.
 
@@ -72,17 +89,19 @@ Studio inspects live widgets independently of their node's developer or register
 
 Detection never invokes the button. Only a user click calls its original callback or DOM click handler, retaining the original node and canvas context. Buttons are rechecked before activation, so links, hidden/disabled controls and muted/bypassed nodes are respected. Compatible dialogs use the existing Studio overlay handoff; simple commands that finish without opening a dialog return to Studio automatically after a short observation window. For unrecognized, delayed or canvas-only editors, **Return to Studio**, **Use canvas**, and **Open Node on Canvas** remain available. This is best-effort compatibility, not a guarantee that all third-party widgets or custom dialogs can be embedded.
 
+Drop an image on a supported image-loader panel to update that node directly; the standard Load Image also has a native upload fallback. Dropping a local image or Workflow file on the Studio background uses ComfyUI's native file importer. PNGs containing Workflow metadata can load their embedded Workflow. Plain images follow the native import behavior.
+
 ## Execution Controls (Bypass & Mute)
 
 Studio reads execution modes from the same live graph that ComfyUI queues. No nodes or links are removed or recreated when a mode changes.
 
 | Controller | Controls in Studio |
 | --- | --- |
-| Native ComfyUI | **Group Execution Mode** for canvas groups and **Execution Mode** for ungrouped supported non-virtual nodes: Active, Muted, Bypassed. Unsupported execution modes are not replaced. |
+| Native ComfyUI | **Group Execution Mode** for canvas groups and **Execution Mode** for supported non-virtual nodes, including each member of a group: Active, Muted, Bypassed. Unsupported execution modes are not replaced. |
 | rgthree | Fast Groups Bypasser, Fast Groups Muter, Fast Bypasser and Fast Muter. The original dynamic toggles appear in **Execution Controls** and call their native mode-change handlers, preserving the controller's restrictions. |
 | VicNodes Fast Groups Control | Bypasser and Muter, with the original visible group list, aliases, active/disabled/mixed/empty states and locked groups. Calls the existing Fast Groups Control core, including protection of overlapping locked groups. |
 
-Inactive individual node panels start collapsed, show **Bypassed** or **Muted**, and reopen when reactivated. Canvas groups use the separate expansion policy below. Expand an ungrouped inactive card to change its native execution mode, or use the collective group control to enable a grouped branch. The original widget values, links and Builder configuration remain intact. For example, keep a SeedVR2 upscale group bypassed by default and enable it only when the additional pass is needed. Save the Workflow normally in ComfyUI to persist graph modes.
+Inactive individual node panels start collapsed, show **Bypassed** or **Muted**, and reopen when reactivated. Canvas groups use the separate expansion policy below. Expand an ungrouped inactive card to change its native execution mode. A grouped node has a compact individual selector in its header, accessible even when the node card is collapsed; use the collective selector to enable an entire branch. The original widget values, links and Builder configuration remain intact. For example, keep a SeedVR2 upscale group bypassed by default and enable it only when the additional pass is needed. Save the Workflow normally in ComfyUI to persist graph modes.
 
 ### Canvas groups
 
@@ -90,7 +109,7 @@ Studio automatically discovers real groups in the root Workflow using LiteGraph'
 
 Changing the collective mode applies the selected mode to every supported non-virtual member, including nodes with no editable widgets and members hidden by the Builder. Nodes outside the group are unaffected, except where native controller callbacks themselves propagate a mode change. Overlapping groups share their actual member nodes, so a change to one group may update the state of another. Virtual nodes, unsupported execution modes and nested subgraph internals are not rewritten by this direct control. If a native mode setter rejects a change, Studio attempts to restore the prior modes.
 
-Groups start expanded unless every supported execution member is bypassed. Fully bypassed groups start collapsed; reactivating a bypassed group expands it. Mixed and muted groups start expanded as well. Manual expansion/collapse is remembered during the current browser session, including Workflow switches, and a reload reuses the initial policy. Ungrouped nodes retain the original automatic sections and individual **Execution Mode** selector. The individual native execution selector is omitted for grouped members to avoid incomplete activation. Group hierarchy follows native group containment; where groups overlap rather than nest, each node is displayed only once in its most specific group, while every collective mode action still uses the full native membership.
+Groups start expanded unless every supported execution member is bypassed. Fully bypassed groups start collapsed; reactivating a bypassed group expands it. Mixed and muted groups start expanded as well. Manual expansion/collapse is remembered during the current browser session, including Workflow switches, and a reload reuses the initial policy. Ungrouped nodes retain the original automatic sections and individual **Execution Mode** selector. Grouped nodes have their own header selector to change only that node through its native mode setter. The group selector reflects the aggregate state, including Mixed when member modes differ; choosing a collective mode still applies it to the entire group. The individual control can be renamed, hidden, or moved to Advanced Settings via Builder. Group hierarchy follows native group containment; where groups overlap rather than nest, each node is displayed only once in its most specific group, while every collective mode action still uses the full native membership.
 
 Builder supports renaming, hiding, reordering, and moving top-level group panels between sections, and renaming, hiding or reordering child nodes and nested groups within their actual parent. Canvas membership itself cannot be reassigned in Builder, because that would misrepresent which nodes the collective mode controls. **Expand non-bypassed group by default** is enabled unless explicitly disabled in the saved Builder layout; it allows overriding the initial opening of a non-bypassed group. Fully bypassed groups always start collapsed on a fresh session. Hiding a group hides its entire presentation subtree without changing execution modes. Previously saved node widget settings, labels and order are retained; category placement of grouped nodes is superseded by live canvas membership. Native group IDs are used for layout keys when available; older groups without IDs use their title and occurrence.
 
@@ -102,9 +121,22 @@ The collective selector is a **direct canvas mode edit**, independent of rgthree
 
 The **Workflow Groups** section is first when groups are present. **Execution Controls** continues to contain the dedicated rgthree and VicNodes controller nodes when ungrouped. Workflows without canvas groups keep the original sections and behavior. Saved sections and custom ungrouped node placement are preserved. The Builder can rename, reorder, hide or move execution controls to Advanced Settings just like other fields; layout edits never apply a graph mode. Individual native mode controls are independent of controller restrictions (as on the canvas); use the group controller itself to respect its locks and exclusivity policies. Dynamic rgthree group controls use native IDs when available, otherwise their labels and occurrence; renamed or recreated groups may require layout adjustment.
 
-Fast Groups Control requires its existing VicNodes module (v1.0.1 core API). rgthree requires the corresponding installed nodes. Studio does not bundle, replace or require either optional extension when it is absent. Controller settings and unsupported controls can still be edited on the native canvas. The controller's own state refresh cadence applies; an older controller/frontend may require returning to the canvas for unsupported operations.
+Fast Groups Control requires its existing VicNodes module. rgthree requires the corresponding installed nodes. Studio does not bundle, replace or require either optional extension when it is absent. Controller settings and unsupported controls can still be edited on the native canvas. The controller's own state refresh cadence applies; an older controller/frontend may require returning to the canvas for unsupported operations.
 
 ## Generation, Live Preview & Assets
+
+The **Refresh Models** circular-arrow button in the run footer runs the native ComfyUI **Refresh Node Definitions** command (the default R shortcut) to refresh model lists and node definitions without leaving Studio or queueing a run. On older frontends it falls back to the native `refreshComboInNodes` method; the button is disabled if neither is available. The button shows a tooltip and a loading state. Only use the keyboard shortcut outside prompt and other editable fields.
+
+Native ComfyUI notifications, including the refresh success message, are displayed above Studio on supported frontends. Studio temporarily hosts the original toast viewport inside its modal, preserving the existing message, actions, timeout and close control; the viewport returns to its native location when leaving Studio. Older frontends without a recognized toast viewport retain Studio's status feedback.
+
+Two centered icon buttons sit between Refresh Models and Interrupt:
+
+| Command | Effect |
+| --- | --- |
+| Unload Models | Run the native model-unload command; keep the node execution cache. |
+| Free Model and Node Cache | Run the native model-unload and execution-cache release command. |
+
+Both commands respect ComfyUI's manual-unload setting and native feedback. They are unavailable in Studio during active generation, queue submission or another refresh/memory request, and disabled when the installed frontend does not expose their commands. They operate on the shared ComfyUI runtime, not the selected Workflow alone; they do not delete model files or generated images. A request does not itself guarantee that memory was released.
 
 **Batch Count** is the number of queued Workflow executions, not the latent `batch_size`. Run Front (or Shift-click Run) queues at the front. Interrupt uses native interruption and does not delete queued jobs. Disabled, Instant and On Change use the native queue settings store if available; otherwise manual generation remains available. Auto Queue and interruption follow native shared-server behavior.
 
@@ -114,11 +146,15 @@ To disable intermediate frames, go to **Edit → Settings → VicNodes → Studi
 
 Assets opens by default and remembers the open/closed preference in the browser. Output images are grouped by observed job and output node when available, with actual image counts and elapsed run duration (excluding queue wait). Old or unattributed outputs appear as **Observed outputs**, without invented timing. Input images are separate and do not count as generated results. The gallery retains up to 200 observed images per live graph/path during the session, not a complete disk history.
 
+**Input previews:** native Load Image, VicNodes Load Multi Image and Load Multi Image Encoded display selected source files both in their node cards and in **Assets → Input Images**, without a Workflow run. Multi-image loaders show every populated, active slot in numerical order (Image 1, Image 2, etc.), not just the slot currently visible on the canvas. Replacement, removal and clearing are reflected from the original filename widgets; empty or linked slots are not shown as selected source files. Bypassed and muted loaders are excluded. These previews are not generated outputs or automatic Workflow covers. Studio does not modify the loaders, masks or encoding behavior.
+
+**Multi-image slot controls:** both VicNodes loaders expose Previous / Next and Add / Remove (Clear when only one slot remains) in two compact rows above their previews. The original paired canvas widget handlers manage slot selection and native output ports (IMAGE/MASK or IMAGE/MASK/LATENT). Remove affects the last slot, not the currently selected slot, and preserves the native confirmation when that slot has connected outputs. Previous, Next and Add are disabled at their respective limits; slot commands are unavailable while a loader is inactive or uploading. The selected filename control and both preview panels refresh without leaving Studio or executing the Workflow.
+
 - **Previous / Next:** navigate the observed results; the viewer shows current/total count.
 - **Expand:** open the image in the full browser viewport.
 - **Save Image / Save All:** download the original available files without recompression or a new run. Multiple downloads may require browser permission.
-- **Clear All:** clear observed results after confirmation; when a supported Persistent Save Image reset callback is recognized, it also resets that gallery. Saved files and input images are never deleted. Native output references that were not reset may reappear after a page reload.
-- **Live:** resume following the current generation.
+- **Clear All:** clear observed results after confirmation. For VicNodes Persistent Save Image galleries with observed/native images, Studio invokes the original Reset Gallery button (including the compound Reset Gallery / Download All DOM widget), waits for its native preview to clear, and reports any unavailable or failed reset rather than hiding that persistent gallery. The server manifest is reset by the original node; saved PNG files and inputs remain intact. Native Save Image and other output nodes are cleared only in the Studio session, with no node replacement or native output mutation; their references may reappear after page reload.
+- **Live:** resume following the current generation. The button uses the same blue selected state as Assets when live-follow is active; browsing previous outputs removes the highlight.
 
 ## Workflow Notes
 
@@ -181,6 +217,8 @@ A separate window has its own frontend session. Saved Workflows, Builder profile
 | Left / Right Arrow | Previous / next output, including expanded viewer |
 | Escape | Close viewer or active dialog; otherwise return to the Workflow or close Library |
 | Shift + click Run | Queue at the front (mouse modifier) |
+| R | Refresh model lists and node definitions (outside editable fields) |
+| Middle mouse button (Workflow tab) | Close the native Workflow tab, with the same save/discard/cancel handling as its X button |
 
 Arrow navigation does not intercept editable fields. Native editors and the canvas keep their own keyboard handling. Prompt weight syntax is not a guarantee of model-specific interpretation.
 
@@ -222,6 +260,14 @@ Arrow navigation does not intercept editable fields. Native editors and the canv
 - [ComfyUI frontend — LGraphGroup live membership and native group IDs](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LGraphGroup.ts)
 - [ComfyUI frontend — Native Note and MarkdownNote registration and text widgets](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/extensions/core/noteNode.ts)
 - [Marked Markdown parser, v17.0.5](https://github.com/markedjs/marked/tree/v17.0.5) (bundled unmodified, MIT license included).
+- [Martin Rizzo — ZImagePowerNodes style gallery button widget and callback](https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes/blob/master/js/widgets/style_gallery_button.js) (original source consulted and used in simulated regression test).
+- [Martin Rizzo — ZImagePowerNodes Style & Prompt Encoder schema](https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes/blob/master/nodes/style_prompt_encoder_2.py).
+- [Martin Rizzo — ZImagePowerNodes gallery dialog](https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes/blob/master/js/widgets/gallery_dialog.js).
+- [VicNodes — Load Multi Image frontend](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/web/load_multi_image/load_multi_image.js) and [Load Multi Image Encoded frontend](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/web/load_multi_image/load_multi_image_vae.js) (original v1.2.1 module archive consulted for the numbered filename widgets, active slot count, paired canvas action handlers and output synchronization).
+- [VicNodes — Persistent Save Image native gallery frontend](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/web/persistent_save_image/persistent_save_image.js) (original compound DOM buttons, asynchronous reset and preview publication consulted and exercised with simulated network/graph dependencies).
+- [ComfyUI frontend — Refresh Node Definitions command and model/asset store refresh](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/composables/useCoreCommands.ts) and [native refreshComboInNodes / reloadNodeDefs methods](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/app.ts) (original command and fallback consulted).
+- [ComfyUI frontend — Native AppToaster](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/components/ui/toast/AppToaster.vue), [toast store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/components/ui/toast/toastStore.ts) and [design-system ToastViewport](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/packages/design-system/src/components/toast/ToastViewport.vue) (original viewport, notifications, and dismissal lifecycle consulted).
+- [ComfyUI frontend — Native memory commands](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/composables/useCoreCommands.ts) (manual-unload permission and the original Unload Models / Unload Models and Execution Cache command functions consulted and exercised in the regression harness).
 
 ## License
 

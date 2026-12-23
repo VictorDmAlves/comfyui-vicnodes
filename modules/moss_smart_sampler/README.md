@@ -14,6 +14,13 @@ A single ComfyUI sampler node that combines native sampling with two experimenta
 
 ## Latest release
 
+### 1.2.1
+- Fixed backward compatibility with older Workflows by restoring legacy widget layouts and preserving saved settings.
+- Improved external SAMPLER and SIGMAS handling by skipping validation of overridden internal parameters.
+- Updated all API Workflow examples to use mode instead of the deprecated sigma_strategy.
+- Expanded regression testing to cover sigma calculations, preset synchronization, and Workflow compatibility.
+- Updated documentation and removed unnecessary temporary files from the distribution.
+
 ### 1.2.0
 - Added optional SAMPLER and SIGMAS inputs, allowing external samplers and sigma schedules to override internal settings.
 - Reorganized node parameters for a cleaner and more intuitive interface.
@@ -52,7 +59,7 @@ The sampler and scheduler shown above are *suggested starting configurations*, n
 | Turbo | 8 | 1.0 |
 | Custom | User-defined | User-defined |
 
-Changing Steps or CFG manually changes the visible preset to **Custom**, preserving the underlying sigma profile of the last selected preset (including Turbo). Older workflows that use `0` for automatic Steps/CFG in named presets remain supported.
+Changing Steps or CFG manually changes the visible preset to **Custom**, preserving the underlying sigma profile of the last selected preset (including Turbo). Older Workflows that use `0` for automatic Steps/CFG in named presets remain supported.
 
 ## External SAMPLER and SIGMAS
 

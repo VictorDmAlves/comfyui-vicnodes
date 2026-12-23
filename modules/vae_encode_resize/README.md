@@ -4,13 +4,19 @@
 
 **Resize, reframe, and encode images for IMG2IMG — all in one compact node.**
 
-![VAE Encode (Resize) Workflow](./images/main.png)
+![VAE Encode Resize Workflow](./images/main.png)
 
 </div>
 
 **VAE Encode (Resize)** combines image resizing, native ComfyUI VAE encoding, and optional latent batch repetition. Set the output size, choose how the image fits the target dimensions, and send the resulting `LATENT` directly to your sampler — without adding separate resize or latent-repeat nodes.
 
 ## Latest release
+
+### 1.0.1
+- Added allocation guards for extreme resize dimensions and large intermediate image tensors, including blurred padding backgrounds.
+- Improved validation of empty image dimensions and unsupported device values, with clearer errors.
+- Preserved the native VAE encoding, latent batch repetition, node inputs, outputs, defaults, and existing Workflow compatibility.
+- Updated documentation with memory usage guidance.
 
 ### 1.0
 - Initial commit.
@@ -62,6 +68,7 @@ Load VAE   / VAE ────┘
 - **Divisibility:** The adjustment happens **before VAE encoding**, on the image dimensions — not directly on the latent tensor. Some VAEs require dimensions divisible by `8`, `16`, `32`, or another value.
 - **Lanczos interpolation:** ComfyUI's native Lanczos implementation requires `device=cpu` when resizing. Use another interpolation method for GPU-based resizing.
 - **Solid padding:** `pad` uses black by design, without introducing an additional color parameter.
+- **Large outputs:** The `total_pixels` mode uses `width × height` as a pixel budget while preserving the source aspect ratio. For very wide or tall images, one output dimension may exceed the specified width or height. Large images and repeated latent batches can require significant RAM or VRAM.
 - **Batch repetition:** `latent_amount` runs **after encoding**. If the input image batch contains `B` images and `latent_amount=N`, the result contains `B × N` latents, without running VAE Encode `N` times.
 
 ## Technical Details

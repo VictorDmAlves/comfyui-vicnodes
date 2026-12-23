@@ -1,4 +1,4 @@
-"""Node Follow Path v1.0 - VicNodes frontend-only module.
+"""Node Follow Path v1.0.1 - VicNodes frontend-only module.
 
 Loaded via the parent VicNodes WEB_DIRECTORY = "./web".
 No processing nodes or Python execution hooks are registered.

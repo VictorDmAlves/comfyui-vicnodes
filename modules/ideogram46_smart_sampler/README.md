@@ -14,8 +14,18 @@ Requires a ComfyUI build with native Ideogram 4.6 support.
 
 ## Latest release
 
+### 1.0.2
+- Improved external SIGMAS validation, rejecting empty, single-value and unsupported tensor types.
+- Strengthened latent validation and internal schedule overflow protection.
+- Improved legacy Workflow widget migration and preset validation.
+- Improved error messages for incompatible ComfyUI installations.
+- Removed redundant internal code.
+- Preserved native sampling, Smart sigma profiles, multi-reference conditioning and existing Workflow compatibility.
+
 ### 1.0.1
-- Removed the experimental Reference Scheduling; still tackle on it before release.
+- Removed experimental Reference Scheduling from the stable node.
+- Preserved native multi-reference conditioning.
+- Added legacy widget migration for existing Workflows.
 
 ### 1.0
 - Initial commit.
@@ -81,6 +91,8 @@ Use the original output latent directly, or decode, upscale and VAE Encode again
 | sampler (optional) | External SAMPLER overrides sampler_name. |
 | sigmas (optional) | External SIGMAS override internal scheduler, denoise slicing and Smart sigma profiles. |
 
+**External SIGMAS:** A connected SIGMAS input takes priority over the internal scheduler, denoise slicing and Smart sigma profiles. External schedules must contain at least two finite, nonnegative, non-increasing floating-point values. With no external SIGMAS connected, setting denoise to `0.0` passes the original latent through without sampling.
+
 For reference editing, feed the native reference-conditioning chain into `positive` and use an appropriate output latent. For traditional img2img, encode the source image and lower denoise. For BBoxes, use the structured prompt builder upstream, then encode the prompt. The sampler does not create or edit bounding boxes.
 
 | Output | Purpose |
@@ -117,6 +129,12 @@ For reference editing, feed the native reference-conditioning chain into `positi
 | Custom | Manual | Explicit settings. |
 
 Presets apply the baseline sampler, scheduler, CFG, Mu, Std, Alpha, sigma mode and strength. They do not reset seed, denoise or noise. Explicit widget/API values always determine execution; presets are not backend overrides. The legacy Quality 20 preset has been retired; 20 steps remain available manually.
+
+### Legacy Workflow Compatibility
+
+Workflows created with earlier experimental versions include migration support for retired presets, Schedule Debug, Adaptive Refinement and Reference Scheduling widgets.
+
+Adaptive Refinement is migrated to Native, while retired reference controls are removed in favor of native reference conditioning. Review and resave older Workflows after loading them.
 
 ## Smart Sigma Profiles
 

@@ -61,7 +61,7 @@ class MOSSSmartSampler:
     FUNCTION = "sample"
     CATEGORY = "VicNodes/MOSS Smart Sampler"
     DESCRIPTION = (
-        "MOSS Smart Sampler v1.2.0: Stage Weighted / Smooth Warp with adjustable Sigma Strength. "
+        "MOSS Smart Sampler v1.2.1: Stage Weighted / Smooth Warp with adjustable Sigma Strength. "
         "Native sampler backend, inherited model shift, Turbo 8-step preset; optional external SAMPLER and SIGMAS inputs."
     )
 

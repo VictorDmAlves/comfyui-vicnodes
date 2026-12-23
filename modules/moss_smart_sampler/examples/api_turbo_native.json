@@ -1,55 +1,97 @@
 {
   "1": {
-    "class_type": "UNETLoader",
     "inputs": {
       "unet_name": "moss_image_sft_int8_convrot.safetensors",
       "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "2": {
-    "class_type": "CLIPLoader",
     "inputs": {
       "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
-      "type": "moss_image"
+      "type": "moss_image",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "3": {
-    "class_type": "VAELoader",
     "inputs": {
       "vae_name": "flux2-vae_small.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "4": {
-    "class_type": "CLIPTextEncode",
     "inputs": {
+      "text": "A natural documentary photograph of an adult woman standing outdoors in diffuse daylight, anatomically correct hands, realistic skin texture, subtle pores, detailed hair, true-to-life colors.",
       "clip": [
         "2",
         0
-      ],
-      "text": "A natural documentary photograph of an adult woman standing outdoors in diffuse daylight, anatomically correct hands, realistic skin texture, subtle pores, detailed hair, true-to-life colors."
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Prompt)",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "5": {
-    "class_type": "CLIPTextEncode",
     "inputs": {
+      "text": "",
       "clip": [
         "2",
         0
-      ],
-      "text": ""
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP Text Encode (Prompt)",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "6": {
-    "class_type": "EmptyFlux2LatentImage",
     "inputs": {
       "width": 1024,
       "height": 1024,
       "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty Flux 2 Latent",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "7": {
-    "class_type": "MOSSSmartSampler",
     "inputs": {
+      "seed": 42,
+      "preset": "Custom",
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "mode": "Native Reference",
+      "sigma_strength": 1,
+      "refinement_bias": 0,
+      "add_noise": true,
+      "custom_base_preset": "Turbo",
       "model": [
         "10",
         0
@@ -65,23 +107,16 @@
       "latent_image": [
         "6",
         0
-      ],
-      "seed": 42,
-      "preset": "Turbo",
-      "steps": 8,
-      "cfg": 1.0,
-      "sampler_name": "euler",
-      "scheduler": "simple",
-      "sigma_strategy": "Native Reference",
-      "refinement_bias": 0.0,
-      "denoise": 1.0,
-      "add_noise": true,
-      "sigma_strength": 1.0,
-      "custom_base_preset": "Turbo"
+      ]
+    },
+    "class_type": "MOSSSmartSampler",
+    "_meta": {
+      "title": "MOSS Smart Sampler",
+      "cnr_id": "vicnodes",
+      "ver": "a2ffbad30c1fe0e0e2eb3fafa2daf16096d11459"
     }
   },
   "8": {
-    "class_type": "VAEDecode",
     "inputs": {
       "samples": [
         "7",
@@ -91,21 +126,34 @@
         "3",
         0
       ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "9": {
-    "class_type": "SaveImage",
     "inputs": {
+      "filename_prefix": "MOSS_Smart_Turbo_native",
       "images": [
         "8",
         0
-      ],
-      "filename_prefix": "MOSS_Smart_Turbo_native"
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   },
   "10": {
-    "class_type": "LoraLoader",
     "inputs": {
+      "lora_name": "REPLACE_WITH_YOUR_MOSS_TURBO_LORA.safetensors",
+      "strength_model": 1,
+      "strength_clip": 0,
       "model": [
         "1",
         0
@@ -113,10 +161,13 @@
       "clip": [
         "2",
         0
-      ],
-      "lora_name": "REPLACE_WITH_YOUR_MOSS_TURBO_LORA.safetensors",
-      "strength_model": 1.0,
-      "strength_clip": 0.0
+      ]
+    },
+    "class_type": "LoraLoader",
+    "_meta": {
+      "title": "Load LoRA (Model and CLIP)",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.2"
     }
   }
 }

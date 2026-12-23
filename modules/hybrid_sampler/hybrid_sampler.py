@@ -1,4 +1,4 @@
-"""Hybrid Sampler v1.0.0.
+"""Hybrid Sampler v1.0.1.
 
 Native ComfyUI sampling, optional advanced components, and native step previews.
 The connected advanced components always take precedence over internal widgets.
@@ -86,7 +86,8 @@ class HybridSampler:
 
         if sampler is None:
             sampler = comfy.samplers.sampler_object(sampler_name)
-        if sigmas is None:
+        internal_sigmas = sigmas is None
+        if internal_sigmas:
             sigmas = self._internal_sigmas(model, scheduler, steps, denoise)
         if noise is None:
             noise = _SeedNoise(seed)
@@ -95,7 +96,7 @@ class HybridSampler:
             raise ValueError("Hybrid Sampler: SIGMAS must be a one-dimensional tensor.")
         if sigmas.numel() < 2:
             # A zero-denoise internal schedule is an intentional no-op.
-            if denoise == 0 and sigmas.numel() == 0:
+            if internal_sigmas and denoise == 0 and sigmas.numel() == 0:
                 out = latent_image.copy()
                 return (out, out.copy())
             raise ValueError("Hybrid Sampler: SIGMAS must contain at least two values.")

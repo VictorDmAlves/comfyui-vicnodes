@@ -2,7 +2,7 @@ import { SPECS, ALIASES } from './sampler_specs.js';
 
 const state = new WeakMap();
 const obj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-const fields = name => SPECS[name]?.fields ?? [];
+const fields = name => own(SPECS, name) ? SPECS[name].fields : [];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function read(value) {
     try { const x = JSON.parse(value || '{}'); return obj(x) ? x : {}; }
@@ -56,13 +56,23 @@ function normalize(s) {
     const name = s.selector.value;
     const allowed = s.selector.options?.values;
     const choices = Array.isArray(allowed) ? allowed : Object.keys(SPECS);
-    if (choices.includes(name) && SPECS[name]) return;
-    const alias = ALIASES[name];
+    if (choices.includes(name) && own(SPECS, name)) return;
+    const alias = own(ALIASES, name) ? ALIASES[name] : null;
     if (alias && choices.includes(alias.name)) {
-        s.bank[alias.name] = {...alias.defaults, ...s.bank[name]};
+        const existing = obj(s.bank[alias.name]) ? s.bank[alias.name] : {};
+        const legacy = obj(s.bank[name]) ? s.bank[name] : {};
+        // Active legacy settings take precedence; retain other family settings.
+        s.bank[alias.name] = {...alias.defaults, ...existing, ...legacy};
         s.selector.value = alias.name;
     } else {
-        s.selector.value = choices.find(n => SPECS[n]) ?? 'euler_ancestral';
+        const replacement = choices.find(n => own(SPECS, n));
+        if (!replacement) {
+            console.warn('[VicNodes] No supported custom sampler available.');
+            return;
+        }
+        s.selector.value = replacement;
+        console.warn('[VicNodes] Unavailable sampler replaced:', name, replacement);
+        s.node.graph?.setDirtyCanvas?.(true, true);
     }
 }
 // Canvas button styled to match the rectangular Persistent Save Image controls.
@@ -150,7 +160,7 @@ export function setup(node) {
     storage.computeSize = () => [0, -4];
     storage.computeLayoutSize = () => ({minHeight: 0, maxHeight: 0, minWidth: 0});
     storage.draw = () => {};
-    const s = {selector, storage, bank: read(storage.value), dynamic: [], controls: [], active: null};
+    const s = {node, selector, storage, bank: read(storage.value), dynamic: [], controls: [], active: null};
     state.set(node, s);
     const original = selector.callback;
     selector.callback = function(value, ...args) {

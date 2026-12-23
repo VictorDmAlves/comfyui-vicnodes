@@ -2,7 +2,7 @@
 
 # Unified Model Loader
 
-**Native diffusion model, Single/Dual CLIP, VAE, and up to four LoRAs in one node.**
+**Native Diffusion and Checkpoint loading with Single/Dual CLIP, VAE overrides, and up to four LoRAs.**
 
 ![Unified Model Loader Workflow](images/main.png)
 
@@ -12,9 +12,19 @@ The **Unified Model Loader** module provides two nodes that combine existing Com
 
 ## Latest release
 
-### v1.1.1
+### 1.1.2
+- Fixed backward compatibility with API prompts created before v1.1.1. The four independent CLIP LoRA strengths are now optional inputs on both Diffusion and Checkpoint loaders.
+- Preserved the original shared-strength behavior: when a CLIP strength is omitted, the corresponding MODEL strength is used automatically.
+- Maintained existing node IDs, input names, output order, native loading mechanisms, and compact side-by-side MODEL/CLIP strength controls.
+- Preserved manual node dimensions and existing Workflow serialization behavior.
+- Updated the README with compatibility notes, legacy Workflow behavior, and clearer documentation for both loaders.
+
+### 1.1.1
 - Added independent **MODEL** and **CLIP** strengths for each of the four LoRA slots on both nodes.
 - Displayed each pair side by side in one compact row (`model | clip`), directly below its LoRA selector. Click a number to edit it, or use the left/right arrows for small adjustments.
+- Preserved the original node IDs and MODEL strength inputs for backward compatibility.
+- Older Workflows automatically initialize the new CLIP strengths from their previous shared strength when reopened in the ComfyUI canvas.
+- Preserved manual node dimensions without automatic resizing.
 
 ### 1.1.0
 - Added **Unified Model Loader (Checkpoint)** with native checkpoint loading and optional Single/Dual CLIP or external VAE overrides.
@@ -77,6 +87,17 @@ Both nodes apply LoRAs from slot `01` to `04` using native `LoraLoader`. Each Lo
 - Because each unified node combines multiple operations, changing one setting can re-execute its loading pipeline instead of reusing intermediate node outputs.
 - The interface never forces a `setSize()` call when switching CLIP or VAE modes. Manually chosen node dimensions remain under ComfyUI's Workflow serialization.
 - The paired strength controls are presentation-only Canvas widgets. The real FLOAT inputs remain native, independently serialized and passed to ComfyUI's `LoraLoader.load_lora(model, clip, name, strength_model, strength_clip)`.
+
+
+## Compatibility
+
+Requires a ComfyUI installation providing the native `UNETLoader`, `CheckpointLoaderSimple`, `CLIPLoader`, `DualCLIPLoader`, `VAELoader`, and `LoraLoader` nodes.
+
+Supported model architectures, CLIP types, and weight formats depend on the installed ComfyUI version.
+
+The compact side-by-side LoRA strength controls are designed for the classic ComfyUI canvas. The native FLOAT inputs remain available when the frontend extension is not loaded.
+
+This module is integrated into VicNodes and is not distributed as a separate standalone plugin.
 
 ## Sources
 

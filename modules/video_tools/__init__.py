@@ -1,4 +1,4 @@
-"""VicNodes Video Tools v1.0.0 (module autoloaded by VicNodes)."""
+"""VicNodes Video Tools v1.0.1 (module autoloaded by VicNodes)."""
 
 from .video_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 

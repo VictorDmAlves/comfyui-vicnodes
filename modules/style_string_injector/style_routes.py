@@ -21,7 +21,13 @@ def register_routes():
     @routes.get("/vic_style_injector/styles")
     async def get_styles(request):
         styles = []
-        for name in sorted(_paired_files(), key=str.casefold):
+        try:
+            names = sorted(_paired_files(), key=str.casefold)
+        except OSError as error:
+            raise web.HTTPServiceUnavailable(
+                text="Style library is unavailable. Check the styles/ directory permissions."
+            ) from error
+        for name in names:
             try:
                 prompt = read_style(name)
                 styles.append({
@@ -38,7 +44,12 @@ def register_routes():
     @routes.get("/vic_style_injector/image/{name}")
     async def get_style_image(request):
         name = request.match_info.get("name", "")
-        pair = find_style(name)
+        try:
+            pair = find_style(name)
+        except OSError as error:
+            raise web.HTTPServiceUnavailable(
+                text="Style library is unavailable. Check the styles/ directory permissions."
+            ) from error
         if pair is None:
             raise web.HTTPNotFound()
         response = web.FileResponse(path=pair[1])

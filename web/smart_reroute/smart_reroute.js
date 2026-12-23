@@ -1,10 +1,10 @@
 import { app } from "../../../scripts/app.js";
-import { NODE_TYPE, isSmart, concrete, pairedInput, occupied, component, acceptsSource, acceptsSink, reachesUpstream, refreshTypes, compatible, componentsCompatible, linkCompatible, inputLink, outputLinks } from "./routing.mjs";
+import { NODE_TYPE, isSmart, concrete, pairedInput, occupied, component, acceptsSource, acceptsSink, reachesUpstream, refreshTypes, compatible, componentsCompatible, linkCompatible, inputLink, outputLinks, linkCreatesCycle } from "./routing.mjs?v=1.0.2";
 
-import { openChannelManager } from "./channel_manager.mjs?v=1.0.1";
+import { openChannelManager, closeChannelManager } from "./channel_manager.mjs?v=1.0.2";
 
 const EXTENSION = "VicNodes.SmartReroute";
-const VERSION = "1.0.1";
+const VERSION = "1.0.2";
 const FALLBACK_COLOR = "#13171d";
 const LEGACY_BODY_DEFAULTS = new Set(["#000000", "#1b2027"]);
 const LEGACY_HEADER_DEFAULTS = new Set(["#000000", "#272d35", "#1b2027"]);
@@ -22,13 +22,18 @@ function searchMetadata() {
         python_module: "custom_nodes.frontend_only", search_aliases: ["Reroute", "Smart Reroute"],
         description: "Independent virtual pass-through channels for cleaner Workflows." };
 }
+const dimension = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0;
+const sizePair = v => Array.isArray(v) ? [dimension(v[0]), dimension(v[1])] : [0,0];
+const overlayWarnings = new WeakSet();
 const pending = new WeakSet();
 const checking = new WeakSet();
 const graphNodes = graph => graph?._nodes ?? graph?.nodes ?? [];
 function refresh(graph) {
     const nodes = Array.from(graphNodes(graph)).filter(isSmart);
     refreshTypes(nodes);
-    for (const node of nodes) node.vicRefreshLabels();
+    for (const node of nodes) {
+        try { node.vicRefreshLabels(); } catch (error) { console.warn(`[${EXTENSION}] Layout refresh failed`, error); }
+    }
     graph.setDirtyCanvas?.(true, true);
 }
 function schedule(graph) {
@@ -36,7 +41,7 @@ function schedule(graph) {
     pending.add(graph);
     queueMicrotask(() => {
         pending.delete(graph);
-        refresh(graph);
+        try { refresh(graph); } catch (error) { console.warn(`[${EXTENSION}] Graph refresh failed`, error); }
     });
 }
 function edit(node, fn) {
@@ -112,8 +117,12 @@ app.registerExtension({
                     this.vicRememberSize(); this.vicPlaceSockets();
                     this.setDirtyCanvas?.(true,true);
                 }
-                if (typeof canvas?.vicDrawSmartRerouteFlow === "function")
-                    canvas.vicDrawSmartRerouteFlow(this, ctx);
+                if (typeof canvas?.vicDrawSmartRerouteFlow === "function") {
+                    ctx.save();
+                    try { canvas.vicDrawSmartRerouteFlow(this, ctx); }
+                    catch (error) { if (!overlayWarnings.has(canvas)) { overlayWarnings.add(canvas); console.warn(`[${EXTENSION}] Execution Flow overlay failed`, error); } }
+                    finally { ctx.restore(); }
+                }
             }
             vicIsVertical() { return this.properties?.vic_orientation === "Vertical"; }
             vicSetOrientation(value) {
@@ -121,8 +130,8 @@ app.registerExtension({
                 if (next === this.properties.vic_orientation) return;
                 this.vicRememberSize();
                 const sizes = {...this.properties.vic_orientation_sizes};
-                sizes[this.properties.vic_orientation || "Horizontal"] = [this.properties.vic_manual_width || 0, this.properties.vic_extra_height || 0];
-                const [w,h] = sizes[next] ?? [0,0];
+                sizes[this.properties.vic_orientation || "Horizontal"] = [dimension(this.properties.vic_manual_width), dimension(this.properties.vic_extra_height)];
+                const [w,h] = sizePair(sizes[next]);
                 this.properties.vic_orientation_sizes = sizes;
                 this.properties.vic_orientation = next;
                 this.properties.vic_manual_width = w;
@@ -174,7 +183,7 @@ app.registerExtension({
             vicLayout() {
                 this.vicRememberSize();
                 const minimum = this.computeSize();
-                const size = [Math.max(minimum[0], this.properties.vic_manual_width || 0), minimum[1] + (this.properties.vic_extra_height || 0)];
+                const size = [Math.max(minimum[0], dimension(this.properties.vic_manual_width)), minimum[1] + (dimension(this.properties.vic_extra_height))];
                 const busy = this._vicLayoutBusy;
                 this._vicLayoutBusy = true;
                 try {
@@ -274,10 +283,10 @@ app.registerExtension({
                 const savedLabels={...this.properties.vic_labels}, savedSize=Array.from(this.size);
                 const originalInputs=[...inputs], originalOutputs=[...outputs];
                 const undo=[];
-                let madeSpare=false;
+                
                 this._vicLayoutBusy=true;
                 try {
-                    this.vicAddChannels(1); madeSpare=true; this._vicLayoutBusy=true;
+                    this.vicAddChannels(1); this._vicLayoutBusy=true;
                     // Swap slot objects only after the endpoint indexes have moved.
                     const set=(l,key,value)=>{const old=l[key]; undo.push(()=>{l[key]=old;}); l[key]=value; if(l[key]!==value) throw Error("Link endpoint is not writable");};
                     for(const [l,key] of a) set(l,key,spare);
@@ -291,7 +300,8 @@ app.registerExtension({
                     if (savedLabels[i]!=null) labels[j]=savedLabels[i];
                     if (savedLabels[j]!=null) labels[i]=savedLabels[j];
                     this.properties.vic_labels=labels;
-                    this.removeOutput(spare); this.removeInput(spare); madeSpare=false;
+                    this.removeOutput(spare); this.removeInput(spare);
+                    if (this.inputs.length !== count || this.outputs.length !== count) throw Error("Temporary slot cleanup failed");
                     this._vicLayoutBusy=true;
                     // At this point all endpoints and mirrors are committed. Never roll
                     // back a valid move merely because a notification listener throws.
@@ -303,7 +313,11 @@ app.registerExtension({
                     for(const revert of undo.reverse()) try { revert(); } catch(err) { console.error(`[${EXTENSION}] Rollback failed`,err); }
                     for(let k=0;k<count;k++){this.inputs[k]=originalInputs[k];this.outputs[k]=originalOutputs[k];}
                     this.properties.vic_labels=savedLabels;
-                    if(madeSpare && !occupied(this,spare)){this.removeOutput(spare);this.removeInput(spare);}
+                    try {
+                        if (this.outputs.length > count && !outputLinks(this,spare).length) this.removeOutput(spare);
+                        if (this.inputs.length > count && !inputLink(this,spare)) this.removeInput(spare);
+                        if (this.inputs.length !== count || this.outputs.length !== count || a.some(([l,k])=>l[k]!==i) || b.some(([l,k])=>l[k]!==j)) throw Error("Rollback integrity check failed");
+                    } catch (error) { console.error(`[${EXTENSION}] Rollback requires inspection`,error); }
                     this.setSize(savedSize); this.vicRefreshLabels();
                     console.warn(`[${EXTENSION}] Channel move cancelled`,e);
                     return false;
@@ -372,14 +386,14 @@ app.registerExtension({
                 if (!app.configuringGraph && graph.configuring !== true && !checking.has(graph)) {
                     checking.add(graph);
                     try {
-                        if (connected && link && pairedInput(this, index) !== null && !linkCompatible(this, index, link, valid)) {
+                        if (connected && link && pairedInput(this, index) !== null && (!linkCompatible(this, index, link, valid) || linkCreatesCycle(graph, link))) {
                             const target = graph.getNodeById?.(link.target_id);
                             if (target && inputLink(target, link.target_slot)?.id === link.id) {
                                 target.disconnectInput?.(link.target_slot);
                                 console.warn(`[${EXTENSION}] Rejected incompatible channel connection.`);
                             }
                         }
-                        refresh(graph);
+                        // Type validation is immediate; layout refresh is batched.
                     } finally { checking.delete(graph); }
                 }
                 if (connected && !app.configuringGraph && graph.configuring !== true && this.properties.vic_auto_add) {
@@ -387,9 +401,19 @@ app.registerExtension({
                 }
                 schedule(graph);
             }
+            onRemoved() { closeChannelManager(this); }
             onAdded(graph) { schedule(graph ?? this.graph); }
             onConfigure() {
                 this._vicAppliedSize = null;
+                this.properties.vic_manual_width = dimension(this.properties.vic_manual_width);
+                this.properties.vic_extra_height = dimension(this.properties.vic_extra_height);
+                const sizes = this.properties.vic_orientation_sizes;
+                this.properties.vic_orientation_sizes = {Horizontal:sizePair(sizes?.Horizontal), Vertical:sizePair(sizes?.Vertical)};
+                const labels = {};
+                for (const [key,value] of Object.entries(this.properties.vic_labels ?? {})) {
+                    if (/^(0|[1-9][0-9]*)$/.test(key) && Number(key) < this.inputs.length && typeof value === "string") labels[key] = value.trim().slice(0,64);
+                }
+                this.properties.vic_labels = labels;
                 const savedVersion = this.properties.vic_reroute_version;
                 this.properties.vic_reroute_version = VERSION;
                 delete this.properties.vic_bundle;
@@ -411,7 +435,13 @@ app.registerExtension({
                 schedule(this.graph);
                 this.vicLayout();
             }
-            onAfterGraphConfigured() { schedule(this.graph); }
+            onAfterGraphConfigured() {
+                for (let i=0; i<this.inputs.length; i++) {
+                    const link = inputLink(this,i);
+                    if (link && linkCreatesCycle(this.graph,link)) { console.warn(`[${EXTENSION}] Saved Workflow contains a circular channel; links preserved.`); break; }
+                }
+                schedule(this.graph);
+            }
             onSerialize(data) {
                 this.vicRememberSize();
                 // Native palette changes (including No color) should not resurrect a stale

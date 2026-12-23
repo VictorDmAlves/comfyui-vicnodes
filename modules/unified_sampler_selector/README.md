@@ -12,17 +12,27 @@ Unified Sampler Selector consolidates native ComfyUI custom sampler settings int
 
 ## Latest release
 
+### 1.0.1
+- Hardened numeric and JSON settings validation, including oversized and malformed inputs.
+- Added early input validation and clearer diagnostics for unavailable native sampler factories.
+- Improved SA-Solver model resolution error handling without requiring a MODEL input.
+- Improved legacy sampler migration and added warnings when unavailable samplers are replaced.
+- Removed unused sampler metadata and verified backend/frontend specification consistency.
+- Preserved native defaults, independent sampler settings, smart resizing, and existing Workflow compatibility.
+- Expanded regression testing for sampler switching, parameter persistence, and input validation.
+
 ### 1.0
 - Initial commit.
 
 ## Features
 
-- Lists only the 11 dedicated native custom sampler families available in the installed ComfyUI version (currently).
+- Supports 11 dedicated native custom sampler families, filtered according to the installed ComfyUI version.
 - Displays the relevant controls for supported custom sampler families.
 - Stores independent parameter values for each sampler, per node instance, in the Workflow. Switching samplers restores that instance's previous settings; a newly added node starts with native defaults.
 - Restores only the selected sampler's settings with **Reset to Defaults**.
 - Preserves the current width and height when changing samplers. The node grows vertically only if more space is needed; it never automatically shrinks on a sampler change.
 - No `MODEL` input: SA-Solver resolves the actual model at sampling time.
+- Uses native ComfyUI sampler implementations without additional dependencies.
 
 ## Usage
 
@@ -31,6 +41,8 @@ Unified Sampler Selector consolidates native ComfyUI custom sampler settings int
 3. Connect `SAMPLER` to a compatible consumer such as `SamplerCustom`, `SamplerCustomAdvanced`, or `Hybrid Sampler` with an external sampler input.
 
 The node configures the sampler only; it does not replace the scheduler, seed, CFG, denoise or the initial noise generator.
+
+When using SA-Solver, the model sampling configuration is resolved from the downstream sampler at execution time. No separate `MODEL` connection is required.
 
 ## Custom settings
 
@@ -55,7 +67,6 @@ GPU/CPU, Heun, PECE and exponential Heun variants are available through their fa
 - [ComfyUI — Sampler registry](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py)
 - [ComfyUI Frontend — Widget serialization](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/WIDGET_SERIALIZATION.md)
 - [ComfyUI Frontend — Widget definitions](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/types/widgets.ts)
-- [ComfyUI — Sampling execution and model access](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/samplers.py)
 - [ComfyUI — SA-Solver](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/k_diffusion/sampling.py)
 
 ## License

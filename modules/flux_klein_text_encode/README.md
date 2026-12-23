@@ -14,6 +14,11 @@ It works particularly well with the VicNodes [Load Multi Image](../load_multi_im
 
 ## Latest release
 
+### 1.0.1
+- Improved test isolation to prevent mocked ComfyUI modules from persisting in sys.modules and interfering with other tests.
+- Improved VAE encoding error messages, identifying the affected image input and providing clearer guidance for common failures, including out-of-memory errors.
+- Preserved the original exceptions and traceback information for easier debugging.
+
 ### 1.0
 - Initial commit.
 
@@ -38,6 +43,8 @@ It works particularly well with the VicNodes [Load Multi Image](../load_multi_im
 There is **no negative prompt field**, latent output, or resolution control.
 
 ## How to use
+
+**Compatibility:** Requires a ComfyUI version that supports the V3 Node API and native Autogrow inputs. No additional Python dependencies or custom frontend scripts are required.
 
 Connect a Klein-compatible `CLIP`, enter your prompt, and optionally connect a `VAE` and one or more images. Additional image sockets appear as you connect references. Send the `positive` and `negative` outputs to your sampler, and provide the model and generation latent through your usual Workflow.
 
@@ -78,6 +85,7 @@ Set `max_images` to an integer from **1 to 10**, save the file, and **fully rest
 - [ComfyUI — Set Reference Latent (`nodes_edit_model.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_edit_model.py)
 - [ComfyUI — Qwen Image 2.1 dynamic image inputs (`nodes_qwen.py`)](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_qwen.py)
 - [Black Forest Labs — FLUX.2 Klein reference-image guidance](https://help.bfl.ai/articles/7592221790-how-do-i-generate-quickly-with-flux-2-klein)
+- [ComfyUI — V3 Node API and Autogrow documentation](https://docs.comfy.org/custom-nodes/v3_migration)
 
 Thanks to the ComfyUI contributors and Black Forest Labs for the native conditioning mechanisms and model documentation.
 

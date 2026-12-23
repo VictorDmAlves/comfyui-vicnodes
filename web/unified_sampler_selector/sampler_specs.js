@@ -23,8 +23,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "euler_ancestral_cfg_pp": {
     "native": "SamplerEulerAncestralCFGPP",
@@ -49,8 +48,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_2s_ancestral": {
     "native": "SamplerDPMPP_2S_Ancestral",
@@ -75,8 +73,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_2m_sde": {
     "native": "SamplerDPMPP_2M_SDE",
@@ -119,8 +116,7 @@ export const SPECS = {
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_3m_sde": {
     "native": "SamplerDPMPP_3M_SDE",
@@ -154,8 +150,7 @@ export const SPECS = {
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "dpmpp_sde": {
     "native": "SamplerDPMPP_SDE",
@@ -199,8 +194,7 @@ export const SPECS = {
           "cpu"
         ]
       }
-    ],
-    "model": false
+    ]
   },
   "er_sde": {
     "native": "SamplerER_SDE",
@@ -244,8 +238,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   },
   "sa_solver": {
     "native": "SamplerSASolver",
@@ -318,8 +311,7 @@ export const SPECS = {
         "kind": "bool",
         "default": false
       }
-    ],
-    "model": true
+    ]
   },
   "seeds_2": {
     "native": "SamplerSEEDS2",
@@ -363,8 +355,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": ""
       }
-    ],
-    "model": false
+    ]
   },
   "lms": {
     "native": "SamplerLMS",
@@ -378,8 +369,7 @@ export const SPECS = {
         "step": 1,
         "precision": 0
       }
-    ],
-    "model": false
+    ]
   },
   "dpm_adaptive": {
     "native": "SamplerDPMAdaptative",
@@ -483,8 +473,7 @@ export const SPECS = {
         "precision": 2,
         "tooltip": "Multiplier for noise injected by the sampler, not the initial latent noise."
       }
-    ],
-    "model": false
+    ]
   }
 };
 export const ALIASES = {

@@ -84,13 +84,16 @@ class UnifiedCheckpointLoader:
             # Original key/position retained for existing Workflows.
             required[f"strength_{suffix}"] = ("FLOAT", dict(strength))
 
+        # Optional only for backward compatibility with pre-v1.1.1 API
+        # prompts. Widgets stay at the end, preserving Workflow positions.
+        optional = {}
         clip_strength = dict(lora.get("strength_clip", lora["strength_model"])[1])
         clip_strength.setdefault("default", 1.0)
         clip_strength.setdefault("step", 0.01)
         clip_strength["tooltip"] = "CLIP strength for this LoRA (independent of MODEL)."
         for index in range(1, 5):
-            required[f"strength_clip_{index:02d}"] = ("FLOAT", dict(clip_strength))
-        return {"required": required}
+            optional[f"strength_clip_{index:02d}"] = ("FLOAT", dict(clip_strength))
+        return {"required": required, "optional": optional}
 
     def __init__(self):
         # Per-slot native cache, identical to the existing Diffusion node.
