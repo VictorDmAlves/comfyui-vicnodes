@@ -16,6 +16,41 @@ It uses the native ComfyUI frontend, live graph, execution engine and user stora
 
 ## Latest release
 
+### 1.3.0
+- Added six Studio themes: Default, Graphite, Midnight, Forest, Amber and Rose.
+- Added live theme previews directly within native ComfyUI Settings.
+- Added English and Brazilian Portuguese localization for Studio and Library, managed through Settings.
+- Added a configurable option to automatically open the Assets panel, enabled by default.
+- Added Execution Flow, a lightweight, scrollable timeline displaying native node execution in real time, with success, error and interruption indicators.
+- Added an option to enable or disable Execution Flow, enabled by default.
+- Added clickable VicNodes logos in Studio and Library to open native ComfyUI Settings without leaving the current interface.
+- Improved interface consistency, accessibility and native ComfyUI integration.
+- Updated documentation and expanded regression validation.
+- Added independent MODEL and CLIP strength controls for all four LoRA slots in both Diffusion and Checkpoint loaders, with full Builder and Preset integration.
+- Improved prompt and direct-link copying with a fallback for browsers where the Clipboard API is unavailable or restricted, including HTTP-based ComfyUI installations.
+- Added embedded Studio Builder layout snapshots to compatible generated PNG metadata.
+- Added historical layout recovery independently of the Builder Cache through Load Saved Layout.
+- Added direct PNG layout import without loading or modifying the original Workflow.
+- Improved feedback for missing, incompatible, or unsupported saved layouts.
+- Added localized last-saved date and time for each profile in Manage Builder Cache.
+
+### 1.2.0
+- Added an optional Studio action-bar button, configurable through ComfyUI Settings under VicNodes and enabled by default.
+- Added visual Workflow diagnostics for missing models, unavailable widget values, validation errors and execution failures.
+- Improved error status persistence to prevent unrelated interface actions from overriding active Workflow errors.
+- Introduced Studio-exclusive Workflow presets, with support for saving, loading and overwriting node parameters and execution modes.
+- Added restoration of compatible node values and execution modes from the last saved Workflow.
+- Added compact SVG preset action buttons with tooltips and a wider preset selector.
+- Added live preset identification, including Base, applied preset name and modified preset states.
+- Preserved Builder layouts, node ordering and graph connections independently of presets.
+- Integrated preset storage into existing Studio Builder profiles.
+- Added individual profile file sizes to Manage Builder Cache.
+- Introduced image-drop import options for opening Workflows on the native canvas, opening them directly in Studio or extracting positive and negative prompts from embedded PNG metadata.
+- Added prompt extraction support for native CLIP Text Encode, VicNodes Style String Injector and compatible sampler conditioning connections.
+- Unified compact execution mode selectors across grouped and standalone nodes.
+- Standardized Workflow Library status indicators and repositioned the Open active in Studio button.
+- Updated documentation and improved overall interface consistency.
+
 ### 1.1.1
 Native Integration, Workflow Controls & Usability Improvements:
 - Load Multi Image & Load Multi Image Encoded: Added input image previews to node panels and Assets, including support for multiple populated image slots.
@@ -42,34 +77,48 @@ Native Integration, Workflow Controls & Usability Improvements:
 | Feature | Description |
 | --- | --- |
 | Studio View | Automatically exposes supported node controls, grouped into searchable panels. |
-| Workflow Library | Browse saved Workflows and open tabs, filter by folder, and use custom covers. |
+| Workflow Library | Browse saved Workflows and open tabs, filter by folder, and use custom covers; shared Studio status styling and direct access to the active Workflow. |
 | Native integration | Edit original widget values and open supported custom editors over Studio. |
 | Universal Button Detection (v1.1) | Discover standard, custom canvas and unambiguous DOM buttons from third-party nodes without requiring a dedicated adapter. |
 | Execution Controls | Native node and canvas group modes, rgthree Fast Muter / Bypasser and Fast Groups Control (VicNodes), including inactive node panels. |
 | Workflow tabs | Switch and close native Workflow tabs (including middle-click), with active, queued and running indicators. |
 | Generation controls | Native queue, Batch Count, Run, Run Front, model refresh, memory management, interrupt and supported Auto Queue modes. |
 | Live Preview | Native sampling previews, compact header progress and execution status. |
-| Assets | Newest-first output groups, batch counts, observed run durations, image viewer and downloads; separate input previews for native and VicNodes image loaders. |
+| Assets | Newest-first output groups, batch counts, observed run durations, image/video viewer and original-file downloads; separate image and video input previews for native and VicNodes loaders. |
 | Workflow notes | Read-only native Note and MarkdownNote panels, including formatted Markdown and safe links. |
 | Studio Builder | Customize sections, node order, labels and control visibility without changing the graph. |
 | Independent Studio | Open the Library or a saved Workflow in a new browser window/tab or through a direct link. |
-| Persistent profiles | Store custom layouts and explicit covers in the native ComfyUI user directory. |
+| Persistent profiles | Store custom layouts, explicit covers and named Workflow presets in the native ComfyUI user directory; compact preset actions and applied-preset status. |
+| Workflow diagnostics | Highlight unavailable selections, native missing-model diagnostics and validation/execution failures on node cards, groups and the shared status field. |
+| Image import actions | Choose native canvas, Studio tab or metadata-only prompt copying when dropping an image. |
+| Appearance & language | Six color schemes, right-aligned Settings theme preview, configurable Assets startup, English and Brazilian Portuguese interface. |
+| Execution Flow | Compact, bounded timeline of real native execution events beside the Preview, with success, failure and interruption indicators. |
 
 ## Quick start
 
 1. Open a Workflow in ComfyUI and click **Studio** in the action bar. Alternatively, use **VicNodes → Open in Studio** or the canvas context menu (entry-point availability depends on the frontend).
 2. Edit prompts, models, samplers and other supported controls. Changes update the original node widgets and invoke their callbacks. Connected controls indicate their upstream source rather than duplicating editable inputs.
 3. Set **Batch Count** and click **Run**. Use **Run Front** to queue at the front, or **Interrupt** to stop a running job.
-4. Inspect results in the **Assets** panel and expand or download images using the built-in viewer.
+4. Inspect results in the **Assets** panel and expand or download images and videos using the built-in viewer.
 5. Open **Builder** to personalize the interface, or **Library** to open another Workflow. Click **Back to Workflow** to return to the canvas and save the native Workflow normally.
 
 ## Workflow Library & tabs
 
 ![VicNodes Studio Library](./images/example2.png)
 
-Browse saved Workflows, open tabs and temporary Workflows; search by name/path or filter by folder. **Open Studio** opens the graphical interface, while **Open Workflow** returns to the native canvas. Native tab activation and close commands preserve unsaved edits when supported. The Library does not rename, delete or overwrite Workflow files.
+Browse saved Workflows, open tabs and temporary Workflows; search by name/path or filter by folder. **Open Studio** opens the graphical interface, while **Open Workflow** returns to the native canvas. Native tab activation and close commands preserve unsaved edits when supported. The Library does not rename, delete or overwrite Workflow files. Its header uses the same bounded status chip, colored state indicator and full-message tooltip as Studio. **Open active in Studio** is the rightmost header action, alongside Library maintenance, Refresh, window controls and Back to Workflow.
 
-Drop a generated image with embedded Workflow metadata onto free space in Studio to import it through ComfyUI’s native file handler. Studio requests a new native Workflow tab, keeps the previous draft/tab open, and opens the imported Workflow directly in Studio (including its prompt controls). The native canvas is covered during the import. Dropping onto a supported image loader still loads an input image instead. Images without Workflow metadata and multi-image drops retain native media-import behavior. New-tab creation depends on the installed frontend supporting the native `newWorkflow` option.
+Drop a single image onto free space in Studio to choose one of three actions:
+
+| Action | Behavior |
+| --- | --- |
+| Close the Studio and load the Workflow | Leave Studio and pass the image to ComfyUI’s native import handler. |
+| Load Workflow in Studio | Request a new native Workflow tab and reopen Studio directly, covering the canvas during the transition. Existing tabs and drafts remain open. |
+| Copy Positive / Negative Prompt | Read embedded PNG metadata without loading, changing or executing a Workflow. Inspect the detected prompt pair(s) and copy positive, negative or both. |
+
+Prompt copying prefers the embedded API execution graph and follows sampler conditioning inputs, including CFG/Basic Guider connections for compatible custom samplers, native CLIP Text Encode, and the original VicNodes Style String Injector positive/negative output slots. Multiple distinct sampler prompt pairs are selectable. PNG tEXt, iTXt and zTXt metadata are supported within bounded read limits; a limited native CLIP Workflow-only fallback is available. This extracts recorded source text, not reconstructed runtime conditioning: dynamically resolved wildcards, style-library injection, custom text transformations and some conditioning routes may be missing or partial. Zero conditioning is not treated as a negative prompt. Images without supported metadata (including non-PNG files for prompt copying) display a clear message; the native import actions still support formats recognized by ComfyUI. No metadata is sent to a separate service.
+
+Dropping onto a supported image loader still loads an input image instead. Multi-image drops retain native media-import behavior. New-tab creation depends on the installed frontend supporting the native `newWorkflow` option.
 
 Refresh updates the library and saved Builder profiles; modified native tabs are not forcibly reloaded.
 
@@ -109,7 +158,7 @@ Studio automatically discovers real groups in the root Workflow using LiteGraph'
 
 Changing the collective mode applies the selected mode to every supported non-virtual member, including nodes with no editable widgets and members hidden by the Builder. Nodes outside the group are unaffected, except where native controller callbacks themselves propagate a mode change. Overlapping groups share their actual member nodes, so a change to one group may update the state of another. Virtual nodes, unsupported execution modes and nested subgraph internals are not rewritten by this direct control. If a native mode setter rejects a change, Studio attempts to restore the prior modes.
 
-Groups start expanded unless every supported execution member is bypassed. Fully bypassed groups start collapsed; reactivating a bypassed group expands it. Mixed and muted groups start expanded as well. Manual expansion/collapse is remembered during the current browser session, including Workflow switches, and a reload reuses the initial policy. Ungrouped nodes retain the original automatic sections and individual **Execution Mode** selector. Grouped nodes have their own header selector to change only that node through its native mode setter. The group selector reflects the aggregate state, including Mixed when member modes differ; choosing a collective mode still applies it to the entire group. The individual control can be renamed, hidden, or moved to Advanced Settings via Builder. Group hierarchy follows native group containment; where groups overlap rather than nest, each node is displayed only once in its most specific group, while every collective mode action still uses the full native membership.
+Groups start expanded unless every supported execution member is bypassed. Fully bypassed groups start collapsed; reactivating a bypassed group expands it. Mixed and muted groups start expanded as well. Manual expansion/collapse is remembered during the current browser session, including Workflow switches, and a reload reuses the initial policy. Ungrouped nodes retain the original automatic sections. Both grouped and ungrouped nodes use the same compact **Execution Mode** selector beside the node ID in the card header, accessible even while collapsed. Changing the individual selector changes only that node through its native mode setter. The group selector reflects the aggregate state, including Mixed when member modes differ; choosing a collective mode still applies it to the entire group. The individual control can be renamed, hidden, or moved to Advanced Settings via Builder. Group hierarchy follows native group containment; where groups overlap rather than nest, each node is displayed only once in its most specific group, while every collective mode action still uses the full native membership.
 
 Builder supports renaming, hiding, reordering, and moving top-level group panels between sections, and renaming, hiding or reordering child nodes and nested groups within their actual parent. Canvas membership itself cannot be reassigned in Builder, because that would misrepresent which nodes the collective mode controls. **Expand non-bypassed group by default** is enabled unless explicitly disabled in the saved Builder layout; it allows overriding the initial opening of a non-bypassed group. Fully bypassed groups always start collapsed on a fresh session. Hiding a group hides its entire presentation subtree without changing execution modes. Previously saved node widget settings, labels and order are retained; category placement of grouped nodes is superseded by live canvas membership. Native group IDs are used for layout keys when available; older groups without IDs use their title and occurrence.
 
@@ -121,7 +170,59 @@ The collective selector is a **direct canvas mode edit**, independent of rgthree
 
 The **Workflow Groups** section is first when groups are present. **Execution Controls** continues to contain the dedicated rgthree and VicNodes controller nodes when ungrouped. Workflows without canvas groups keep the original sections and behavior. Saved sections and custom ungrouped node placement are preserved. The Builder can rename, reorder, hide or move execution controls to Advanced Settings just like other fields; layout edits never apply a graph mode. Individual native mode controls are independent of controller restrictions (as on the canvas); use the group controller itself to respect its locks and exclusivity policies. Dynamic rgthree group controls use native IDs when available, otherwise their labels and occurrence; renamed or recreated groups may require layout adjustment.
 
-Fast Groups Control requires its existing VicNodes module. rgthree requires the corresponding installed nodes. Studio does not bundle, replace or require either optional extension when it is absent. Controller settings and unsupported controls can still be edited on the native canvas. The controller's own state refresh cadence applies; an older controller/frontend may require returning to the canvas for unsupported operations.
+Fast Groups Control requires its existing VicNodes module (v1.0.1 core API). rgthree requires the corresponding installed nodes. Studio does not bundle, replace or require either optional extension when it is absent. Controller settings and unsupported controls can still be edited on the native canvas. The controller's own state refresh cadence applies; an older controller/frontend may require returning to the canvas for unsupported operations.
+
+## Studio settings & Workflow diagnostics
+
+Go to **Settings → VicNodes → Studio → Show Studio Button** to hide or show the native action-bar button. Enabled by default; the VicNodes menu and canvas context-menu entries remain available. On supported frontends, changes apply immediately using Studio's own action-bar CSS class.
+
+### Appearance, language and startup preferences
+
+Open **ComfyUI → Settings → VicNodes → Studio**. You can also click the **VicNodes V logo** at the top-left of Studio or Library to open the original ComfyUI Settings dialog directly above the current interface. Select **VicNodes → Studio** in Settings when necessary. The underlying Studio stays open, with its current Workflow, controls, search, presets, Assets and execution state preserved. Closing Settings returns to the same view; changes to theme, language and Execution Flow apply without a Workflow reload. This shortcut uses the native `Comfy.ShowSettingsDialog` command; if it is unavailable or rejected, Studio remains open and reports the problem.
+
+Studio uses native extension settings; these preferences are independent of each Workflow's Builder layout, covers and presets.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| Show Studio Button | On | Show the native action-bar entry. |
+| Dynamic Preview | On | Show native live sampling previews without changing ComfyUI's preview method. |
+| Open Assets by Default | On | Initialize the Assets panel whenever a Studio view opens. Closing or opening it manually affects that view only; the next opening follows this native setting. The previous browser-only Assets preference is no longer used. |
+| Studio Theme | Default | Apply the selected theme to Studio, Library, Builder, Studio-owned dialogs and handoff controls. |
+| Language | English | Select English or Brazilian Portuguese for Studio and Library; the change applies immediately and is stored by native Settings. |
+| Execution Flow | On | Show or hide the execution timeline beside Preview. |
+
+**Themes:** Default (the original Studio teal), Graphite (cool blue), Midnight (violet), Forest (green), Amber (warm gold) and Rose (rose). The theme selector includes color cues for all presets. On compatible native Settings layouts, a miniature preview of the currently selected palette updates in a separate, right-aligned line directly beneath the original theme selector; if a frontend changes its Settings markup, the native selector remains usable even if the optional miniature cannot be mounted. Themes only affect Studio-owned surfaces; they never recolor the ComfyUI canvas or change graph values.
+
+**Language:** English is the default. Select English or Brazilian Portuguese exclusively through the native **Language** setting. The change applies to both Studio and Library without reloading the Workflow, restoring presets, or rebuilding the graph. The preference persists through the normal ComfyUI Settings system. Studio-owned labels, controls, dialogs, confirmations, tooltips, accessibility labels, diagnostic/status messages and common node field labels use the localization catalog. Original node and group names, preset names, model filenames, prompts, notes, values, arbitrary third-party widget text, native ComfyUI dialogs and original server error details are preserved rather than translated or rewritten. Native Settings and extension menu presentation follow the frontend's own localization support.
+
+### Workflow diagnostics
+
+Studio highlights active nodes with unavailable widget choices and confirmed missing-model diagnostics from ComfyUI's root-graph store. Native validation and execution errors appear on affected node cards, with red borders, field highlights, group indicators and details. Errors for hidden or unrepresented nodes are summarized without changing Builder visibility. The shared header status preserves unresolved errors when other actions (including Go to Source) are performed. Correcting an invalid selection removes that diagnostic; the previous execution failure remains until a new execution attempt or native diagnostics update. Exact native diagnostic availability depends on the frontend and event metadata.
+
+## Workflow presets
+
+The fixed **Presets** controls appear immediately below the Workflow summary, outside the customizable Builder layout. Save the Workflow JSON before creating a preset. The wide dropdown is paired with three compact, centered SVG icon buttons with mouse-hover tooltips and accessible action names.
+
+| Control | Action |
+| --- | --- |
+| Select preset… | Default selection on opening Studio and after loading a preset. Load is disabled while this placeholder is selected. |
+| Save (floppy disk) | Create a new named preset. Duplicate names are rejected. In the same dialog, select an existing preset under **Overwrite Existing Preset** and explicitly confirm **Overwrite Preset** to replace its values without changing its name or position in the list. |
+| Load (down arrow) | Apply the selected preset to the live Workflow and return the selector to its neutral placeholder. |
+| Restore (history arrow) | After confirmation, read the latest saved Workflow JSON from native user storage and restore compatible node values and execution modes without reloading or rewriting the Workflow. Available for saved Workflows only. |
+
+The Workflow summary ends with the current preset state:
+
+- **Preset: Base** — no named preset has been applied to the current Workflow session, or Restore has been used. Base denotes the absence of an applied preset, not a guarantee that unsaved manual values equal the saved file.
+- **Preset: [name]** — that preset has been loaded and the current supported values and modes match its stored snapshot.
+- **Preset: [name] (modified)** — the live values or execution modes differ from the loaded preset (including manual changes, automatically advanced seeds or partially applied values). Returning to the stored values removes the modified marker.
+
+The indicator is independent of the selector: choosing or saving a preset does not load it. The selected preset returns to the neutral placeholder after Load. The applied preset is tracked for the native open Workflow in the current browser session; fresh Workflow sessions start at Base. Builder reordering does not affect the comparison. Removing the applied preset from the Builder cache resets the indicator.
+
+The shared header status reports each operation and any skipped or failed settings. Restore prefers native named serialized widget values; older positional values are used only where the serialized widget count matches the live node. Missing nodes, unsupported widgets, linked inputs, incompatible choices and ambiguous legacy values are skipped. Restore does not modify any preset or Builder profile.
+
+Presets capture compatible scalar widgets (prompts, model choices, sampler settings, image filename references, etc.) and supported individual node execution modes, including widgets hidden by Builder, keyed by original node ID and type. They do not save or modify node order, Builder sections, field order, node positions, graph topology, linked widgets, custom editor state, generated images, input image bytes or virtual controller state. Active, Muted and Bypassed modes are restored with the values; Builder remains the sole controller of presentation order. Native callbacks and graph notifications are preserved. Missing/stale widgets, unavailable choices and invalid values are skipped; callback failures are reported. Loading changes the live Workflow, like manually editing its nodes; native Auto Queue settings still apply. Studio does not queue a run by itself. Save, load and restore are unavailable during active execution or queue submission.
+
+Up to 50 named presets are stored in the same per-Workflow Builder JSON record. Saving layouts/covers does not overwrite presets. **Library → Manage Builder Cache** shows the preset count and the actual profile file size in MB (decimal megabytes), with an exact byte count on hover; removing a profile removes its presets with the layout and cover. Presets are specific to the saved path and are not automatically applied or inherited by imported Workflow copies. These user records may contain personal prompts and settings, so keep them private when sharing the plugin archive.
 
 ## Generation, Live Preview & Assets
 
@@ -144,17 +245,25 @@ The thin green header line reflects reported node progress, not an estimated per
 
 To disable intermediate frames, go to **Edit → Settings → VicNodes → Studio → Dynamic Preview**. Enabled by default. Turning it off keeps the progress bar and final results active; it does not change native preview generation or GPU settings.
 
-Assets opens by default and remembers the open/closed preference in the browser. Output images are grouped by observed job and output node when available, with actual image counts and elapsed run duration (excluding queue wait). Old or unattributed outputs appear as **Observed outputs**, without invented timing. Input images are separate and do not count as generated results. The gallery retains up to 200 observed images per live graph/path during the session, not a complete disk history.
+Assets opens according to **Open Assets by Default** in native VicNodes Settings (enabled by default). Opening or closing it manually applies to the current Studio view, not the default for future openings. Output images and videos are grouped by observed job and output node when available, with separate image and video counts and elapsed run duration (excluding queue wait). Old or unattributed outputs appear as **Observed outputs**, without invented timing. Input images and videos are separate and do not count as generated results. The gallery retains up to 200 observed media items per live graph/path during the session, not a complete disk history.
 
-**Input previews:** native Load Image, VicNodes Load Multi Image and Load Multi Image Encoded display selected source files both in their node cards and in **Assets → Input Images**, without a Workflow run. Multi-image loaders show every populated, active slot in numerical order (Image 1, Image 2, etc.), not just the slot currently visible on the canvas. Replacement, removal and clearing are reflected from the original filename widgets; empty or linked slots are not shown as selected source files. Bypassed and muted loaders are excluded. These previews are not generated outputs or automatic Workflow covers. Studio does not modify the loaders, masks or encoding behavior.
+### Video Outputs
 
-**Multi-image slot controls:** both VicNodes loaders expose Previous / Next and Add / Remove (Clear when only one slot remains) in two compact rows above their previews. The original paired canvas widget handlers manage slot selection and native output ports (IMAGE/MASK or IMAGE/MASK/LATENT). Remove affects the last slot, not the currently selected slot, and preserves the native confirmation when that slot has connected outputs. Previous, Next and Add are disabled at their respective limits; slot commands are unavailable while a loader is inactive or uploading. The selected filename control and both preview panels refresh without leaving Studio or executing the Workflow.
+Studio recognizes completed video outputs from the native **Save Video** node (including WAN and other video Workflows), **VicNodes Video Combine and Video Stitch**, and compatible custom output nodes such as **VideoHelperSuite / Video Combine**. It supports native `images`/animation payloads, `videos` and `gifs` lists, and the VicNodes `vic_video` result schema. Results are collected from native execution events, available node output metadata and compatible native preview widgets; if a known video output is missing, Studio can recover it from the history of that specific execution without scanning the entire history. Duplicate references to the same file are merged. Animated GIF/WebP remain image previews. Studio uses the existing ComfyUI or VicNodes Video Tools preview and download endpoints; no Studio-side conversion, re-encoding or additional execution is required.
 
-- **Previous / Next:** navigate the observed results; the viewer shows current/total count.
-- **Expand:** open the image in the full browser viewport.
-- **Save Image / Save All:** download the original available files without recompression or a new run. Multiple downloads may require browser permission.
-- **Clear All:** clear observed results after confirmation. For VicNodes Persistent Save Image galleries with observed/native images, Studio invokes the original Reset Gallery button (including the compound Reset Gallery / Download All DOM widget), waits for its native preview to clear, and reports any unavailable or failed reset rather than hiding that persistent gallery. The server manifest is reset by the original node; saved PNG files and inputs remain intact. Native Save Image and other output nodes are cleared only in the Studio session, with no node replacement or native output mutation; their references may reappear after page reload.
-- **Live:** resume following the current generation. The button uses the same blue selected state as Assets when live-follow is active; browsing previous outputs removes the highlight.
+Videos appear in **Assets** as selectable, marked video thumbnails and open in **Preview** or **Expand** using the browser's native video player. Play/pause, the timeline and seeking, elapsed/total time, volume/mute (when audio exists), fullscreen and other supported browser controls are available. Videos begin paused; refreshing node controls or receiving execution progress does not reload an unchanged video. Gallery thumbnails load only while visible on supported browsers and never autoplay. Switching between outputs releases unused players. **Save Video** and **Save All** download the original files, and **Clear All** removes the Studio references without deleting or changing saved videos.
+
+MP4, WebM and other reported video containers are recognized; playback depends on the browser's supported codecs and the native server's file availability. If playback fails, the original file remains downloadable. Timeline editing, video-to-image conversion and video-derived Workflow covers are not introduced by this feature. The intermediate sampling preview remains unchanged.
+
+### Execution Flow
+
+The compact execution timeline uses the unused horizontal space beside **WORKFLOW RESULTS / Preview**. It listens to the same native execution start, executing, progress, success, error and interruption events already used by Studio's execution status. It does not traverse links, calculate dependency order, execute nodes or insert nodes into the Workflow.
+
+- A new native job replaces the previous job's timeline. Each newly reported node appears as a small labeled card connected by an arrow to the next report.
+- The current node is highlighted with the theme accent; the last node becomes green on success, red on execution failure, or amber when interrupted. When native error metadata identifies a different failing node, that node is shown as the failure endpoint.
+- The strip scrolls horizontally to the latest node, preserving the Preview area. Only the latest 160 node visits are retained per tracked job, with an ellipsis indicating omitted earlier visits. Repeated progress events for the same node do not create duplicate cards or rebuild the timeline.
+- This is a chronological view of reported execution, not graph topology. Cached or bypassed nodes do not appear as executed unless the native frontend reports them. Some custom/subgraph nodes may only report a parent or an ID. A fully cached execution may report no executed nodes.
+- The strip is a standard Studio feature, enabled by default, and can be hidden in Settings → VicNodes → Studio → Execution Flow. Disabling the strip does not change native queue or preview behavior. Execution traces are transient and are not written to Builder profiles or Workflow files.
 
 ## Workflow Notes
 
@@ -173,9 +282,22 @@ Open **Builder** to edit the presentation of the active Workflow. The layout is 
 - Create, rename and reorder sections.
 - Drag nodes between sections, reorder them, rename their visible labels or hide their panels.
 - Reorder and rename supported fields, hide them, or place them in a collapsible **Advanced Settings** panel.
-- Use **Load Saved Layout** to copy the presentation from a saved profile with matching node IDs and types. The source profile stays unchanged.
+- Use **Load Saved Layout** to recover the presentation from a saved Builder profile or compatible PNG metadata with matching node IDs and types.
 
 Hidden nodes and fields still execute with their original values. The Builder does not change node IDs, connections, execution settings or the Workflow JSON.
+
+### Recovering layouts from image metadata
+
+Images generated through Studio can embed a snapshot of the active Builder layout directly into their PNG metadata.
+
+This allows users to recover historical layouts even after the original Builder Cache has been removed or modified.
+
+- **From Image Metadata:** recover the layout from an imported image.
+- **Choose PNG with Studio Layout:** recover a layout without loading the embedded Workflow.
+
+Recovered layouts remain in draft mode until **Save Layout** is selected. Node values, presets, execution modes, and Workflow connections remain unchanged.
+
+This feature requires PNG images generated with Studio v1.3.0 or later, with metadata saving enabled.
 
 ### Workflow covers
 
@@ -189,9 +311,11 @@ Saved layouts and covers are stored per native user, typically in:
 ComfyUI/user/default/studio_builder/
 ```
 
-Each `.studio.json` profile records the Workflow path, available UUIDs, node inventory, layout, cover and update time. **Library → Manage Builder Cache** lists and removes profiles without deleting original Workflows or output files. Back up this directory to preserve customizations. Legacy v0.4.0 browser profiles are migrated only after successful server storage or when an authoritative server record exists.
+Each `.studio.json` profile records the Workflow path, available UUIDs, node inventory, layout, cover, presets and update time. **Library → Manage Builder Cache** lists profile sizes and removes profiles without deleting original Workflows or output files. Back up this directory to preserve customizations.
 
 The saved path takes priority. Studio also attempts UUID-based recovery for imported Workflows, including reading original PNG metadata before native loading. Automatic recovery requires an identifiable, unambiguous match; if it fails, use **Load Saved Layout** for a compatible node inventory. The manual option is also useful when reusing a layout on another Workflow. Save temporary/imported Workflows as JSON before persisting their own layouts or covers. Renamed/moved files are not guaranteed to retain the same profile. Concurrent profile edits from different browser sessions are not merged.
+
+The Manage Builder Cache dialog displays each profile's last saved date and time in the user's local time zone and selected Studio language. The timestamp reflects the latest saved layout, cover, or preset modification.
 
 ## Independent Studio
 
@@ -230,6 +354,14 @@ Arrow navigation does not intercept editable fields. Native editors and the canv
 
 ## Sources
 
+- [ComfyUI — Native Load Video and Save Video implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_video.py) and [PreviewVideo UI output schema](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api/latest/_ui.py) — native video result metadata.
+- [ComfyUI frontend — Assets video player and lightbox source discussion](https://github.com/Comfy-Org/ComfyUI_frontend/issues/13564) — browser-native video controls and correct source reload when navigating between clips.
+- [ComfyUI — Native file serving](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py) — existing file endpoint.
+- [VicNodes — Video Tools](https://github.com/VictorDmAlves/comfyui-vicnodes) — original v1.0.1 module source consulted for `vic_video`, `vic_video_input`, native widget callbacks, and the existing video preview, download and upload routes.
+- [VideoHelperSuite — Video Combine result schema](https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite/blob/main/videohelpersuite/nodes.py) — compatible custom `gifs` output records.
+- [ComfyUI — Extension Settings API](https://docs.comfy.org/custom-nodes/js/javascript_settings) — native boolean/combo preferences, option text/value pairs, onChange lifecycle, categories and tooltips used for v1.3.0. The optional Settings miniature is implemented as a scoped, best-effort DOM enhancement rather than a private custom Settings component.
+- [ComfyUI frontend — Native commands](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/composables/useCoreCommands.ts) — original `Comfy.ShowSettingsDialog` command and native dialog launcher consulted and exercised in the regression harness.
+- [ComfyUI frontend — Native API event dispatch](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/api.ts) — native execution event integration reused by Studio's chronological Execution Flow.
 - [ComfyUI server — Native per-user file storage](https://github.com/Comfy-Org/ComfyUI/blob/master/app/user_manager.py)
 - [ComfyUI frontend — Workflow identity and native loading service](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/platform/workflow/core/services/workflowService.ts)
 - [ComfyUI frontend — Native file import and drop handling](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/app.ts)
@@ -268,6 +400,10 @@ Arrow navigation does not intercept editable fields. Native editors and the canv
 - [ComfyUI frontend — Refresh Node Definitions command and model/asset store refresh](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/composables/useCoreCommands.ts) and [native refreshComboInNodes / reloadNodeDefs methods](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/app.ts) (original command and fallback consulted).
 - [ComfyUI frontend — Native AppToaster](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/components/ui/toast/AppToaster.vue), [toast store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/components/ui/toast/toastStore.ts) and [design-system ToastViewport](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/packages/design-system/src/components/toast/ToastViewport.vue) (original viewport, notifications, and dismissal lifecycle consulted).
 - [ComfyUI frontend — Native memory commands](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/composables/useCoreCommands.ts) (manual-unload permission and the original Unload Models / Unload Models and Execution Cache command functions consulted and exercised in the regression harness).
+- [ComfyUI frontend — ActionBarButton interface](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/types/comfy.ts) — native action-bar CSS class and extension interface.
+- [ComfyUI frontend — missing model store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/platform/workflowErrors/missingModel/missingModelStore.ts) and [execution error store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/stores/executionErrorStore.ts) — root-graph diagnostics and native validation/runtime failures.
+- [VicNodes — Style String Injector](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/modules/style_string_injector/style_injector.py) — original input fields and conditioning output order consulted for prompt extraction.
+- [ComfyUI frontend — LiteGraph node serialization and restoration](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LGraphNode.ts) — native named/positional serialized widget values, serializable widget filtering and saved mode handling consulted for Restore.
 
 ## License
 
