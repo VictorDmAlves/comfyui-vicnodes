@@ -16,6 +16,18 @@ It uses the native ComfyUI frontend, live graph, execution engine and user stora
 
 ## Latest release
 
+### 1.3.2
+- Added a live execution queue counter and an integrated queue manager directly within Studio.
+- Added running and queued job lists with Workflow identification, native queue priority, and real-time node progress.
+- Added individual job cancellation and a Clear Pending action with confirmation, preserving running executions.
+- Added native queue synchronization across Studio, the ComfyUI canvas, and browser windows.
+- Added full English and Brazilian Portuguese localization and theme support for the new queue controls.
+
+### 1.3.1
+- Added native Mask Editor integration directly within Studio for Load Image, Load Multi Image, and Load Multi Image Encoded.
+- Added slot-aware mask editing with automatic input preview and Assets synchronization.
+- Fixed false unavailable-image warnings after saving masks through ComfyUI's native Mask Editor.
+
 ### 1.3.0
 - Added six Studio themes: Default, Graphite, Midnight, Forest, Amber and Rose.
 - Added live theme previews directly within native ComfyUI Settings.
@@ -79,14 +91,14 @@ Native Integration, Workflow Controls & Usability Improvements:
 | Studio View | Automatically exposes supported node controls, grouped into searchable panels. |
 | Workflow Library | Browse saved Workflows and open tabs, filter by folder, and use custom covers; shared Studio status styling and direct access to the active Workflow. |
 | Native integration | Edit original widget values and open supported custom editors over Studio. |
-| Universal Button Detection (v1.1) | Discover standard, custom canvas and unambiguous DOM buttons from third-party nodes without requiring a dedicated adapter. |
+| Universal Button Detection | Discover standard, custom canvas and unambiguous DOM buttons from third-party nodes without requiring a dedicated adapter. |
 | Execution Controls | Native node and canvas group modes, rgthree Fast Muter / Bypasser and Fast Groups Control (VicNodes), including inactive node panels. |
 | Workflow tabs | Switch and close native Workflow tabs (including middle-click), with active, queued and running indicators. |
-| Generation controls | Native queue, Batch Count, Run, Run Front, model refresh, memory management, interrupt and supported Auto Queue modes. |
+| Generation controls | Native queue, Batch Count, Run, Run Front, model refresh, memory management, interrupt, live execution queue with individual cancellation and supported Auto Queue modes. |
 | Live Preview | Native sampling previews, compact header progress and execution status. |
 | Assets | Newest-first output groups, batch counts, observed run durations, image/video viewer and original-file downloads; separate image and video input previews for native and VicNodes loaders. |
 | Workflow notes | Read-only native Note and MarkdownNote panels, including formatted Markdown and safe links. |
-| Studio Builder | Customize sections, node order, labels and control visibility without changing the graph. |
+| Studio Builder | Customize sections, node order, labels and control visibility without changing the graph; recover historical layouts from compatible PNG metadata. |
 | Independent Studio | Open the Library or a saved Workflow in a new browser window/tab or through a direct link. |
 | Persistent profiles | Store custom layouts, explicit covers and named Workflow presets in the native ComfyUI user directory; compact preset actions and applied-preset status. |
 | Workflow diagnostics | Highlight unavailable selections, native missing-model diagnostics and validation/execution failures on node cards, groups and the shared status field. |
@@ -98,7 +110,7 @@ Native Integration, Workflow Controls & Usability Improvements:
 
 1. Open a Workflow in ComfyUI and click **Studio** in the action bar. Alternatively, use **VicNodes → Open in Studio** or the canvas context menu (entry-point availability depends on the frontend).
 2. Edit prompts, models, samplers and other supported controls. Changes update the original node widgets and invoke their callbacks. Connected controls indicate their upstream source rather than duplicating editable inputs.
-3. Set **Batch Count** and click **Run**. Use **Run Front** to queue at the front, or **Interrupt** to stop a running job.
+3. Set **Batch Count** and click **Run**. Use **Run Front** to queue at the front, or **Interrupt** to stop a running job. Click the **active** counter beside Interrupt to inspect and manage the native execution queue.
 4. Inspect results in the **Assets** panel and expand or download images and videos using the built-in viewer.
 5. Open **Builder** to personalize the interface, or **Library** to open another Workflow. Click **Back to Workflow** to return to the canvas and save the native Workflow normally.
 
@@ -114,7 +126,7 @@ Drop a single image onto free space in Studio to choose one of three actions:
 | --- | --- |
 | Close the Studio and load the Workflow | Leave Studio and pass the image to ComfyUI’s native import handler. |
 | Load Workflow in Studio | Request a new native Workflow tab and reopen Studio directly, covering the canvas during the transition. Existing tabs and drafts remain open. |
-| Copy Positive / Negative Prompt | Read embedded PNG metadata without loading, changing or executing a Workflow. Inspect the detected prompt pair(s) and copy positive, negative or both. |
+| Copy Positive / Negative Prompt | Read embedded PNG metadata without loading, changing or executing a Workflow. Inspect the detected prompt pair(s) and copy positive, negative or both. Copy uses the browser Clipboard API first and a local, click-triggered compatibility fallback when the API is unavailable or denied. If both methods are blocked, the selected text remains ready for manual copying (including a combined text field for Copy Both). |
 
 Prompt copying prefers the embedded API execution graph and follows sampler conditioning inputs, including CFG/Basic Guider connections for compatible custom samplers, native CLIP Text Encode, and the original VicNodes Style String Injector positive/negative output slots. Multiple distinct sampler prompt pairs are selectable. PNG tEXt, iTXt and zTXt metadata are supported within bounded read limits; a limited native CLIP Workflow-only fallback is available. This extracts recorded source text, not reconstructed runtime conditioning: dynamically resolved wildcards, style-library injection, custom text transformations and some conditioning routes may be missing or partial. Zero conditioning is not treated as a negative prompt. Images without supported metadata (including non-PNG files for prompt copying) display a clear message; the native import actions still support formats recognized by ComfyUI. No metadata is sent to a separate service.
 
@@ -131,6 +143,12 @@ Cards display explicitly chosen covers only. Long names and paths are truncated 
 Studio exposes supported numeric, toggle, dropdown, text and multiline widgets, including native CLIP prompts and Style String Injector. Available widget tooltips are reused. Connected inputs link back to their source panel when available. Bypassed and muted nodes remain visible with a status badge and their regular controls disabled until reactivated. Unsupported widgets are not made editable. **Open Node on Canvas** selects and fits the original node when supported.
 
 Native tool adapters recognize supported buttons and editors in VicNodes modules, including Spatial LoRA, Spatial Prompt, Latent Size Picker, Style String Injector, image loaders, Visual Compare, Experiment Studio, Video Tools and Fast Groups Control. Compatible native editors open centered above a dimmed Studio and retain their original callbacks. Tools that cannot be hosted safely remain accessible through the native canvas. No editor is cloned or embedded through an iframe.
+
+### Native Mask Editor
+
+Use **Open in Mask Editor** under **Native Tools** on Load Image or VicNodes Load Multi Image / Load Multi Image Encoded to edit the currently selected image (the active numbered slot for multi-image loaders). Studio opens ComfyUI's own Mask Editor above the interface. Save applies the native masked PNG to the original node or captured slot; cancel leaves the input unchanged. The input selector, card preview and Assets reflect the new image when you return. No separate mask editor or additional mask files are managed by Studio.
+
+New filenames generated in ComfyUI's `clipspace` directory may not yet appear in the native image widget's available choices. Studio no longer treats an unlisted image filename by itself as a missing choice: it uses the input preview's load result, while retaining native Workflow validation and execution errors. Model and other non-image choice validation is unchanged.
 
 ## Universal Button Detection
 
@@ -241,11 +259,21 @@ Both commands respect ComfyUI's manual-unload setting and native feedback. They 
 
 **Batch Count** is the number of queued Workflow executions, not the latent `batch_size`. Run Front (or Shift-click Run) queues at the front. Interrupt uses native interruption and does not delete queued jobs. Disabled, Instant and On Change use the native queue settings store if available; otherwise manual generation remains available. Auto Queue and interruption follow native shared-server behavior.
 
-The thin green header line reflects reported node progress, not an estimated percentage of the entire Workflow. The status field reports the current stage. Live previews depend on the native ComfyUI Live Preview Method and the events actually delivered to this frontend session.
-
 To disable intermediate frames, go to **Edit → Settings → VicNodes → Studio → Dynamic Preview**. Enabled by default. Turning it off keeps the progress bar and final results active; it does not change native preview generation or GPU settings.
 
 Assets opens according to **Open Assets by Default** in native VicNodes Settings (enabled by default). Opening or closing it manually applies to the current Studio view, not the default for future openings. Output images and videos are grouped by observed job and output node when available, with separate image and video counts and elapsed run duration (excluding queue wait). Old or unattributed outputs appear as **Observed outputs**, without invented timing. Input images and videos are separate and do not count as generated results. The gallery retains up to 200 observed media items per live graph/path during the session, not a complete disk history.
+
+### Execution Queue
+
+The **active** counter beside Interrupt reports running plus pending native jobs across the shared ComfyUI server, not Run clicks or latent batch size. Click it to open a compact, scrollable queue panel with Running and Queued sections, native priority order (including Run Front), individual job IDs, Workflow names when identifiable, and current-node progress when delivered by native execution events. Unidentified jobs are labeled **Unknown Workflow** rather than attributed to the currently selected tab. Click outside the panel or press Escape to dismiss it without leaving Studio.
+
+- **X — Running / Queued:** request cancellation of that exact native job ID. On backends supporting the native job-cancellation route, this remains targeted even if the job moves from pending to running. Older backends can delete a pending ID; if targeted running cancellation is unsupported, the panel directs the user to the existing **Interrupt** action (which intentionally interrupts the current native execution). Studio never substitutes a global interruption for an individual queue cancellation.
+- **Clear Pending:** review and confirm removal of the currently listed pending IDs. Jobs that have started meanwhile and newly added jobs remain untouched; this action never interrupts a running generation or deletes saved outputs.
+- **Refresh:** recover queue details after a connection or API error. Native status events update the counter, with coalesced queue snapshots and periodic recovery while Studio is open. Cancellation is requested, not assumed complete: rows remain until the authoritative native queue updates. Closing or switching the Studio does not stop queued jobs.
+
+The queue is shared with the native canvas and other browser windows. Run/Run Front and Auto Queue are still native; Studio does not introduce an independent scheduler. Progress is the current node's measured progress, not an estimate of whole-Workflow completion. All interface labels and feedback follow the selected Studio language and theme.
+
+The thin green header line reflects reported node progress, not an estimated percentage of the entire Workflow. The status field reports the current stage. Live previews depend on the native ComfyUI Live Preview Method and the events actually delivered to this frontend session.
 
 ### Video Outputs
 
@@ -282,7 +310,7 @@ Open **Builder** to edit the presentation of the active Workflow. The layout is 
 - Create, rename and reorder sections.
 - Drag nodes between sections, reorder them, rename their visible labels or hide their panels.
 - Reorder and rename supported fields, hide them, or place them in a collapsible **Advanced Settings** panel.
-- Use **Load Saved Layout** to recover the presentation from a saved Builder profile or compatible PNG metadata with matching node IDs and types.
+- Use **Load Saved Layout** to copy the presentation from a saved profile or compatible PNG metadata with matching node IDs and types. The source profile stays unchanged.
 
 Hidden nodes and fields still execute with their original values. The Builder does not change node IDs, connections, execution settings or the Workflow JSON.
 
@@ -301,7 +329,7 @@ This feature requires PNG images generated with Studio v1.3.0 or later, with met
 
 ### Workflow covers
 
-In **Builder → Workflow Cover**, upload an image or choose **Use Current Output**. Studio saves a resized JPEG thumbnail (up to 640 pixels). **Remove Cover** returns the card to its placeholder. Cover changes save independently of the layout draft. No original output file is deleted or modified.
+In **Builder → Workflow Cover**, upload an image or choose **Use Current Output** (image outputs only). Studio saves a resized JPEG thumbnail (up to 640 pixels). **Remove Cover** returns the card to its placeholder. Cover changes save independently of the layout draft. No original output file is deleted or modified.
 
 ### Profile storage & recovery
 
@@ -316,6 +344,17 @@ Each `.studio.json` profile records the Workflow path, available UUIDs, node inv
 The saved path takes priority. Studio also attempts UUID-based recovery for imported Workflows, including reading original PNG metadata before native loading. Automatic recovery requires an identifiable, unambiguous match; if it fails, use **Load Saved Layout** for a compatible node inventory. The manual option is also useful when reusing a layout on another Workflow. Save temporary/imported Workflows as JSON before persisting their own layouts or covers. Renamed/moved files are not guaranteed to retain the same profile. Concurrent profile edits from different browser sessions are not merged.
 
 The Manage Builder Cache dialog displays each profile's last saved date and time in the user's local time zone and selected Studio language. The timestamp reflects the latest saved layout, cover, or preset modification.
+
+### Recover a historical layout from an image
+
+When queueing from Studio, a versioned presentation-only snapshot of the applied Builder layout is attached to the native ComfyUI prompt request as `extra_pnginfo.vicnodes_studio_layout`. Compatible PNG savers that preserve ComfyUI's extra metadata (including native Save Image and Persistent Save Image when metadata is enabled) write this snapshot alongside the normal Workflow and prompt. It contains presentation settings only: section and node order, custom labels, field order, visibility, advanced controls and default expansion. It does not include preset values, covers, input images or the cache file itself. Studio does not modify the live graph, change the native execution request's prompt, or rewrite existing images.
+
+1. Save a layout in Builder, then generate a new PNG from Studio.
+2. Optionally remove the original Builder profile via **Manage Builder Cache**.
+3. Import the PNG into ComfyUI or Studio, then open **Builder → Load Saved Layout → From Image Metadata**. Alternatively, choose **Choose PNG with Studio Layout** to read a compatible PNG without importing its Workflow.
+4. Review the recovered draft and choose **Save Layout** to apply it. Cancel leaves the active layout untouched. For a temporary Workflow, the layout is session-only; save the Workflow JSON and save its layout to persist a new profile.
+
+Both the PNG's embedded Workflow and the current graph must have matching node IDs and types. Layout metadata is never automatically applied, even when the original cache no longer exists. Existing cache inheritance continues independently. Older images, PNGs with stripped/disabled metadata, and savers that omit extra metadata cannot provide this recovery. The metadata snapshot is bounded to 1 MiB; unusually large or unsupported layouts are omitted rather than blocking generation.
 
 ## Independent Studio
 
@@ -354,6 +393,13 @@ Arrow navigation does not intercept editable fields. Native editors and the canv
 
 ## Sources
 
+- [ComfyUI server — Native queue, job cancellation and interruption routes](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py) — source of queue snapshots, per-ID job cancellation and pending-only deletion.
+- [ComfyUI — Job cancellation semantics](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_execution/jobs.py) — ID-targeted pending/running cancellation and race handling.
+- [ComfyUI — Server routes](https://docs.comfy.org/development/comfyui-server/comms_routes) — native queue/status endpoints and the WebSocket events used for synchronization.
+- [ComfyUI frontend — Native Mask Editor extension](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/extensions/core/maskeditor.ts) — native command and targeted editor compatibility entry point.
+- [VicNodes — Load Multi Image](https://github.com/VictorDmAlves/comfyui-vicnodes) — original slot-specific Mask Editor context action and native save integration for both loader variants.
+- [MDN — Clipboard.writeText()](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText) and [Document.execCommand()](https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand) — secure-context requirements and legacy clipboard fallback, with manual selection when copying is blocked.
+- [VicNodes — Unified Model Loader](https://github.com/VictorDmAlves/comfyui-vicnodes) — original v1.1.2 LoRA pair adapter and serialized MODEL/CLIP backing widgets consulted.
 - [ComfyUI — Native Load Video and Save Video implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_video.py) and [PreviewVideo UI output schema](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api/latest/_ui.py) — native video result metadata.
 - [ComfyUI frontend — Assets video player and lightbox source discussion](https://github.com/Comfy-Org/ComfyUI_frontend/issues/13564) — browser-native video controls and correct source reload when navigating between clips.
 - [ComfyUI — Native file serving](https://github.com/Comfy-Org/ComfyUI/blob/master/server.py) — existing file endpoint.
@@ -404,6 +450,7 @@ Arrow navigation does not intercept editable fields. Native editors and the canv
 - [ComfyUI frontend — missing model store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/platform/workflowErrors/missingModel/missingModelStore.ts) and [execution error store](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/stores/executionErrorStore.ts) — root-graph diagnostics and native validation/runtime failures.
 - [VicNodes — Style String Injector](https://github.com/VictorDmAlves/comfyui-vicnodes/blob/main/modules/style_string_injector/style_injector.py) — original input fields and conditioning output order consulted for prompt extraction.
 - [ComfyUI frontend — LiteGraph node serialization and restoration](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/lib/litegraph/src/LGraphNode.ts) — native named/positional serialized widget values, serializable widget filtering and saved mode handling consulted for Restore.
+- [ComfyUI frontend — Native API queue requests](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/src/scripts/api.ts) and [ComfyUI core — image saving](https://github.com/Comfy-Org/ComfyUI/blob/master/nodes.py) — native `extra_data.extra_pnginfo` metadata path and output metadata handling.
 
 ## License
 

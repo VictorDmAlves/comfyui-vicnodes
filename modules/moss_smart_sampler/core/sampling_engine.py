@@ -19,8 +19,14 @@ from . import sigma_utils, standard_engine, ultrafast_engine
 from .model_validation import validate_model, model_info
 
 LOGGER = logging.getLogger("MOSS-Smart-Sampler")
-SAMPLER_CHOICES = ("euler", "er_sde", "sa_solver")
-SCHEDULER_CHOICES = ("simple", "sgm_uniform", "beta")
+def native_sampler_names():
+    """Use the same sampler registry shown by ComfyUI's native KSampler."""
+    return list(comfy.samplers.KSampler.SAMPLERS)
+
+
+def native_scheduler_names():
+    """Use the same scheduler registry shown by ComfyUI's native KSampler."""
+    return list(comfy.samplers.KSampler.SCHEDULERS)
 SIGMA_STRATEGIES = ("Native Reference", "Stage Weighted", "Smooth Warp")
 
 
@@ -51,14 +57,24 @@ def resolve_parameters(preset: str, steps: int, cfg: float,
     return turbo, resolved_steps, resolved_cfg
 
 
-def generate_reference_sigmas(model_sampling, scheduler: str, steps: int, denoise: float):
-    """ComfyUI native sigmas. The model already owns its shifted sampling logic."""
-    if scheduler not in SCHEDULER_CHOICES:
-        raise ValueError(f"Unsupported base scheduler: {scheduler}")
+def generate_reference_sigmas(model_sampling, scheduler: str, steps: int, denoise: float,
+                              sampler_name: str = "euler"):
+    """Native ComfyUI sigmas, including KSampler's special penultimate-sigma rule.
+
+    The optional sampler_name keeps the legacy four-argument call unchanged.
+    Existing euler/er_sde/sa_solver schedules remain identical to v1.2.1.
+    """
+    if scheduler not in native_scheduler_names():
+        raise ValueError(f"Unsupported native scheduler: {scheduler}")
     if not 0 < denoise <= 1:
         raise ValueError("denoise must be >0 and <=1 for schedule construction.")
     total_steps = steps if denoise >= 0.9999 else int(steps / denoise)
-    native = comfy.samplers.calculate_sigmas(model_sampling, scheduler, total_steps).detach().cpu()
+    discard_penultimate = sampler_name in comfy.samplers.KSampler.DISCARD_PENULTIMATE_SIGMA_SAMPLERS
+    native = comfy.samplers.calculate_sigmas(
+        model_sampling, scheduler, total_steps + int(discard_penultimate)
+    ).detach().cpu()
+    if discard_penultimate:
+        native = torch.cat((native[:-2], native[-1:]))
     return native[-(steps + 1):].clone()
 
 
@@ -110,12 +126,8 @@ def execute(model, positive, negative, latent, seed: int, preset: str, steps: in
     model_sampling = validate_model(model)
     using_external_sigmas = sigmas_input is not None
     using_external_sampler = sampler_input is not None
-    if not using_external_sampler:
-        if sampler_name not in SAMPLER_CHOICES:
-            raise ValueError("Available samplers are Euler, er_sde, and sa_solver.")
-        available = getattr(comfy.samplers, "SAMPLER_NAMES", None)
-        if available is not None and sampler_name not in available:
-            raise ValueError(f"Sampler {sampler_name!r} is unavailable in this ComfyUI build.")
+    if not using_external_sampler and sampler_name not in native_sampler_names():
+        raise ValueError(f"Sampler {sampler_name!r} is unavailable in this ComfyUI build.")
 
     # External SIGMAS determine the step count. Resolve only the still-active
     # preset/CFG values; do not reject a stale or zero Steps widget.
@@ -140,7 +152,10 @@ def execute(model, positive, negative, latent, seed: int, preset: str, steps: in
         if turbo and effective_steps != 8:
             LOGGER.warning("[MOSS Smart Sampler] Turbo profile with external SIGMAS of %d steps (8 is the validated baseline).", effective_steps)
     else:
-        reference = generate_reference_sigmas(model_sampling, scheduler, resolved_steps, denoise)
+        reference = generate_reference_sigmas(
+            model_sampling, scheduler, resolved_steps, denoise,
+            sampler_name=sampler_name if not using_external_sampler else "euler",
+        )
         sigmas = build_schedule(reference, sigma_profile, mode, refinement_bias, sigma_strength)
         effective_steps = resolved_steps
         if turbo and effective_steps != 8:
@@ -163,7 +178,7 @@ def execute(model, positive, negative, latent, seed: int, preset: str, steps: in
 
     max_abs_deviation = None if reference is None else float((sigmas - reference).abs().max())
     LOGGER.info(
-        "[MOSS Smart Sampler v1.2.1] %s | preset=%s | steps=%d | cfg=%.2f | "
+        "[MOSS Smart Sampler v1.2.2] %s | preset=%s | steps=%d | cfg=%.2f | "
         "sigma_profile=%s | sampler=%s%s | scheduler=%s | mode=%s | sigma_strength=%.2f | bias=%.2f | "
         "denoise=%s | add_noise=%s | seed=%d | external_sigmas=%s | sigma=[%.6f .. %.6f] | max_abs_delta=%s",
         model_info(model, model_sampling), preset, effective_steps, effective_cfg,

@@ -1,14 +1,16 @@
-import { app } from '../../../scripts/app.js';
+import { app, ComfyApp } from '../../../scripts/app.js';
 import { noteKind, noteText, renderNote } from './note_render.js';
 import { readPngMetadata, extractPrompts } from './studio_metadata.js';
 import { STUDIO_LAYOUT_KEY, createLayoutSnapshot, layoutSnapshotFromMetadata, attachLayoutSnapshot } from './studio_layout_metadata.js';
 import { translate, bindLocale, unbindLocale, formatLocalDateTime } from './studio_i18n.js';
 import { assetsDefault, flowEnabled, preference, preferenceSettings, applyTheme, changeTheme, changeLanguage, installThemePreview, THEME_SETTING, LANGUAGE_SETTING } from './studio_preferences.js';
 import { updateExecutionTrace } from './studio_trace.js';
+import { NativeQueueMonitor, queueCount, queueJobId } from './studio_queue.js';
+import { QueuePanel } from './studio_queue_panel.js';
 
-// VicNodes Studio v1.3.0 - Appearance, language and execution flow.
+// VicNodes Studio v1.3.2 - Native execution queue and cancellation.
 // Native user-data and queue APIs; no graph serialization overrides or custom backend routes.
-const VERSION = '1.3.0';
+const VERSION = '1.3.2';
 const LIVE_SETTING='VicNodes.Studio.DynamicPreview';
 const TOOLBAR_SETTING='VicNodes.Studio.ShowToolbarButton';
 function updateToolbarVisibility(value){
@@ -42,7 +44,7 @@ const MEMORY_COMMANDS={
     models:{id:'Comfy.Memory.UnloadModels',label:'Unload Models',help:'Unload models from memory (keep node execution cache).'},
     cache:{id:'Comfy.Memory.UnloadModelsAndExecutionCache',label:'Free Model and Node Cache',help:'Unload models and free the node execution cache.'}
 };
-function nativeRunActive(){return !!(activeSocketJob||[...executionViews.values()].some(v=>v.phase==='running'));}
+function nativeRunActive(){if(nativeQueue.fresh)return nativeQueue.snapshot.running.length>0;return !!(activeSocketJob||[...executionViews.values()].some(v=>v.phase==='running')||(!nativeQueue.error&&nativeQueue.snapshot.running.length));}
 function batchValue(v){const n=Number(v);return Number.isFinite(n)?Math.min(100,Math.max(1,Math.trunc(n))):1;}
 function graphSignature(g,canvasGroups=discoverCanvasGroups(g)){return JSON.stringify([nodes(g).map(n=>[n.id,title(n),n.mode,noteKind(n)?noteText(n):null,executionFields(n).map(f=>[f.key,f.label,f.state,f.disabled]),(n.widgets||[]).map(w=>[w.name,kind(n,w)]),actionWidgets(n,adapterFor(n)).map(actionName),multiImageActionState(n),(n.inputs||[]).map(i=>[i.name,i.link])]),canvasGroups.map(item=>[item.key,item.label,item.parentKey,item.visualMembers.map(n=>[n.id,n.mode])])]);}
 
@@ -470,7 +472,7 @@ function workflowDiagnostics(g,path){
         for(const w of n.widgets||[]){
             if(kind(n,w)!=='combo'||typeof w.value!=='string'||!w.value||/^\(?none\)?$/i.test(w.value))continue;
             const values=choices(w,n);
-            if(values?.length&&!values.some(v=>same(v,w.value)))add(n.id,'Unavailable choice: '+pretty(w.name)+' · '+w.value);
+            if(unavailableChoice(g,n,w,values))add(n.id,'Unavailable choice: '+pretty(w.name)+' · '+w.value);
         }
     }
     try{
@@ -661,6 +663,105 @@ function selectedInputFile(value,defaultType='input'){
     if(!filename||/^(none|\(none\))$/i.test(filename.trim()))return null;
     return {filename,subfolder:parts.join('/'),type};
 }
+// Native Mask Editor saves a new input filename, but its combo list may not
+// be refreshed yet. Treat actual preview loads as evidence, without issuing
+// a second request or masking genuine graph validation/execution errors.
+const inputImageProof=new WeakMap();
+function imageSelectorType(n,w){
+    if(w?.name==='image'&&nodeIdentity(n).some(id=>/^loadimage(mask|output)?$/.test(id)))return nodeIdentity(n).includes('loadimageoutput')?'output':'input';
+    if(isVicMultiImage(n)&&multiImageSlots(n)?.some(slot=>slot.w===w))return 'input';
+    return null;
+}
+function imageSelectorFile(n,w,value=w?.value){
+    const type=imageSelectorType(n,w),file=type&&selectedInputFile(value,type);
+    if(!file||!file.filename||!/\.(png|jpe?g|webp|gif|apng|bmp|avif|tiff?|ico|svg)$/i.test(file.filename))return null;
+    const path=(file.subfolder?file.subfolder+'/':'')+file.filename;
+    if(path.split('/').some(part=>!part||part==='.'||part==='..')||/[:\x00-\x1f]/.test(path)||String(value).replaceAll('\\','/').startsWith('/'))return null;
+    return file;
+}
+function noteInputImageProof(g,url,ok){
+    if(!g||!url)return;
+    let map=inputImageProof.get(g);if(!map)inputImageProof.set(g,map=new Map());
+    map.delete(url);map.set(url,ok);
+    while(map.size>256)map.delete(map.keys().next().value);
+}
+function unavailableChoice(g,n,w,values){
+    if(!values?.length||values.some(v=>same(v,w.value))||w.value==null||w.value===''||/^\(?none\)?$/i.test(String(w.value)))return false;
+    const file=imageSelectorFile(n,w);
+    if(!file)return true;
+    if(values.some(v=>{const candidate=imageSelectorFile(n,w,v);return candidate&&mediaFileKey(candidate)===mediaFileKey(file);}))return false;
+    // A file picker can be stale (including clipspace masks); only flag an
+    // unlisted image when the corresponding Studio preview actually fails.
+    return inputImageProof.get(g)?.get(imageUrl(file))===false;
+}
+const MASK_LABEL='Open in Mask Editor';
+const MASK_UNAVAILABLE='The native Mask Editor is unavailable for this image. Open the node on the canvas.';
+function multiMaskExtension(n){
+    const name=nodeIdentity(n).includes('multiimageloadervaev1')?'VicNodes.LoadMultiImageVAE.V1':'VicNodes.LoadMultiImage.V1';
+    try{return app.extensions?.find(e=>e.name===name&&typeof e.getNodeMenuItems==='function')??null;}catch{return null;}
+}
+function supportsMask(n){
+    return isVicMultiImage(n)||nodeIdentity(n).some(id=>/^loadimage(mask|output)?$/.test(id));
+}
+function maskTarget(n){
+    if(!supportsMask(n)||inactive(n))return null;
+    let w;
+    if(isVicMultiImage(n)){
+        const state=n.__mimg;
+        if(!state||state.uploading||!Number.isInteger(state.current)||state.current<0||state.current>=state.count)return null;
+        w=multiImageSlots(n)?.find(item=>item.slot===state.current+1)?.w;
+        if(!multiMaskExtension(n)||typeof ComfyApp.open_maskeditor!=='function')return null;
+    }else{
+        w=n.widgets?.find(w=>w.name==='image');
+        if(!nativeCommandAction('Comfy.MaskEditor.OpenMaskEditor')&&typeof ComfyApp.open_maskeditor!=='function')return null;
+    }
+    if(!usableInputWidget(n,w))return null;
+    const file=imageSelectorFile(n,w);
+    return file?{w,value:w.value,file}:null;
+}
+// Reuse the actual Multi Image extension menu action, including its slot
+// capture, native editor adapter and save guard. Request the preview-specific
+// item without opening a canvas menu; restore the pointer and collapsed flag
+// before invoking its callback. No fake graph nodes or duplicate save logic.
+function multiMaskAction(n){
+    const extension=multiMaskExtension(n);if(!extension)return null;
+    const point=app.canvas?.graph_mouse,old=point?[point[0],point[1]]:null;
+    const flags=n.flags,collapsed=flags?.collapsed;
+    let items;
+    try{
+        if(flags&&collapsed)flags.collapsed=false;
+        if(point&&Number.isFinite(point[0])&&Number.isFinite(point[1])){
+            const fits=n.size?.[0]>24&&n.size?.[1]>n.__mimg.previewTop+41&&Number.isFinite(n.pos?.[0])&&Number.isFinite(n.pos?.[1]);
+            point[0]=fits?n.pos[0]+n.size[0]/2:NaN;
+            point[1]=fits?n.pos[1]+n.__mimg.previewTop+1:NaN;
+        }
+        items=extension.getNodeMenuItems(n);
+    }finally{
+        if(old){point[0]=old[0];point[1]=old[1];}
+        if(flags&&collapsed)flags.collapsed=collapsed;
+    }
+    const item=items?.find?.(item=>item?.content===MASK_LABEL);
+    return typeof item?.callback==='function'?()=>item.callback():null;
+}
+function nativeMaskAction(n){
+    if(isVicMultiImage(n))return multiMaskAction(n);
+    const command=nativeCommandAction('Comfy.MaskEditor.OpenMaskEditor');
+    // openNative selects the actual node before calling the native command.
+    if(command&&typeof app.canvas?.selectNode==='function')return command;
+    if(typeof ComfyApp.open_maskeditor!=='function')return null;
+    // Compatibility entry point used by older frontends and the Multi loader.
+    return ()=>{
+        const previous=ComfyApp.clipspace_return_node;
+        try{
+            if(n.imgs?.length&&typeof ComfyApp.copyToClipspace==='function')ComfyApp.copyToClipspace(n);
+            ComfyApp.clipspace_return_node=n;
+            return ComfyApp.open_maskeditor();
+        }catch(error){
+            if(ComfyApp.clipspace_return_node===n)ComfyApp.clipspace_return_node=previous??null;
+            throw error;
+        }
+    };
+}
 function inputImages(g) {
     const reported=collectMedia(g,true);
     const result=[];
@@ -698,10 +799,8 @@ function inputImages(g) {
         const native=nodeIdentity(n).some(id=>/^loadimage(mask|output)?$/.test(id));
         const w=(n.widgets||[]).find(w=>w.name==='image' && typeof w.value==='string' && !linked(n,w));
         if(native && w && w.value && !/^none$/i.test(w.value)) {
-            const type=w.value.match(/\s*\[(input|output|temp)\]$/i)?.[1]?.toLowerCase() || (nodeIdentity(n).includes('loadimageoutput')?'output':'input');
-            const path=w.value.replace(/\s*\[(input|output|temp)\]$/i,'').replaceAll('\\','/');
-            const parts=path.split('/'); const filename=parts.pop();
-            if(filename) { const url=imageUrl({filename,subfolder:parts.join('/'),type}); if(url){result.push({url,label:`${title(n)} · ${filename}`,nodeId:String(n.id)});continue;} }
+            const file=selectedInputFile(w.value,nodeIdentity(n).includes('loadimageoutput')?'output':'input');
+            if(file) { const url=imageUrl(file); if(url){result.push({url,label:`${title(n)} · ${file.filename}`,nodeId:String(n.id)});continue;} }
         }
         if(own.length) result.push(...own);
         else if(Array.isArray(n.imgs)) for(const im of n.imgs) {
@@ -909,19 +1008,29 @@ function installLayoutMetadata(){
     const original=api?.fetchApi;
     if(typeof original!=='function'||original.vsLayoutMetadataBridge)return;
     const wrapped=function(route,options,...rest){
+        let acceptedOwner=null;
         try{
             const studio=current?.alive()&&!current.suspended&&!switching?current:null;
             const owner=pendingSubmission||studio&&{path:studio.path,graph:studio.g};
             if(owner&&owner.path===activePath()&&owner.graph===graph()&&['/prompt','/api/prompt'].includes(route)&&String(options?.method).toUpperCase()==='POST'&&typeof options.body==='string'){
                 const body=JSON.parse(options.body),serialized=identityOf(body?.extra_data?.extra_pnginfo?.workflow),live=nativeIdentity(owner.path);
                 if(serialized.shape&&serialized.shape===live.shape&&(!serialized.uuid||!live.uuid||serialized.uuid===live.uuid)){
+                    acceptedOwner=owner.path;
                     const snapshot=createLayoutSnapshot(serialized.shape,readLayout(owner.path));
                     const enriched=attachLayoutSnapshot(body,snapshot);
                     if(enriched!==body)options={...options,body:JSON.stringify(enriched)};
                 }
             }
         }catch(e){console.debug('[VicNodes Studio] layout metadata unavailable; continuing native queue',e);}
-        return original.call(this,route,options,...rest);
+        const response=original.call(this,route,options,...rest);
+        // Read a clone only, so batch/auto-queue responses are owned by their
+        // actual accepted IDs without consuming or changing the native response.
+        if(acceptedOwner)void Promise.resolve(response).then(async r=>{
+            if(r?.ok&&typeof r.clone==='function'){
+                const id=queueJobId(await r.clone().json());if(id)rememberQueueOwner(id,acceptedOwner);
+            }
+        }).catch(()=>{});
+        return response;
     };
     wrapped.vsLayoutMetadataBridge=true;
     try{api.fetchApi=wrapped;}catch(e){console.debug('[VicNodes Studio] native metadata bridge unavailable',e);}
@@ -1213,9 +1322,10 @@ class Studio {
         this.lastImages = ''; this.lastInputs = ''; this.selected = ''; this.assets=resultSession(this.g,this.path);this.listeners=[];this.liveJob=null;this.liveURL=null;this.railOpen=assetsDefault(app);this.followLatest=true;this.autoRail=false;this.assetRenderKey=''; 
         this.root = el('dialog','vs-dialog'); this.root.id = ID;
         this.root.setAttribute('aria-label','VicNodes Studio');
-        this.root.addEventListener('cancel', e => { e.preventDefault(); returnToCanvas(this); });
+        this.root.addEventListener('cancel', e => { e.preventDefault(); if(this.queuePanel?.open)this.queuePanel.hide(true);else returnToCanvas(this); });
         this.root.addEventListener('keydown', e => {
             if(e.target.closest?.('.vs-native-toast-host'))return;
+            if(e.key!=='Escape'&&this.queuePanel?.open&&this.queuePanel.panel.contains(e.target)){e.stopPropagation();return;}
             // Arrow keys and other media shortcuts belong to the focused native player.
             if(e.key!=='Escape'&&e.target.closest?.('video')){e.stopPropagation();return;}
             const f=this.fields.find(f=>f.control===e.target);
@@ -1225,7 +1335,7 @@ class Studio {
             if((e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&!e.repeat&&!e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox]')&&!this.viewer?.open&&!this.builder?.open&&!this.suspended){
                 e.preventDefault();e.stopImmediatePropagation();void this.refreshModels();return;
             }
-            if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(this.viewer.open)this.viewer.close();else returnToCanvas(this);return;}
+            if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(this.viewer.open)this.viewer.close();else if(this.queuePanel?.open)this.queuePanel.hide(true);else returnToCanvas(this);return;}
             if(!e.target.closest?.('input,textarea,select,[contenteditable=true]') && ['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();this.stepImage(e.key==='ArrowRight'?1:-1);}
             e.stopPropagation();
         });
@@ -1302,11 +1412,13 @@ class Studio {
         };
         this.unloadModelsButton=memoryButton('models','M5 3h14v12H5z M8 6h8v6H8z M2 6h3 M2 12h3 M19 6h3 M19 12h3 M12 15v7 M9 19l3 3 3-3');
         this.freeCacheButton=memoryButton('cache','M3 6l9-4 9 4-9 4-9-4 M3 11l9 4 5-2 M3 16l9 4 M17 16l5 5 M22 16l-5 5');
-        runTools.append(batchLabel,this.runMode,this.runButton,this.frontButton,this.refreshModelsButton,this.unloadModelsButton,this.freeCacheButton,this.interruptButton);foot.append(this.footerInfo,runTools);layout.append(foot);
+        this.queuePanel=new QueuePanel(this,nativeQueue,describeQueueJob,()=>{const q=nativeQueueSettings();if(q?.mode==='instant-running')q.mode='instant-idle';});
+        const queueTools=el('div','vs-queue-toolbar');queueTools.append(this.refreshModelsButton,this.unloadModelsButton,this.freeCacheButton,this.interruptButton,this.queuePanel.button);
+        runTools.append(batchLabel,this.runMode,this.runButton,this.frontButton,queueTools);foot.append(this.footerInfo,runTools);layout.append(foot);
         this.root.append(head,layout,this.viewer); document.body.append(this.root);applyTheme(this.root);bindLocale(this.root);this.setRail(this.railOpen);this.syncRunControls();
         this.rebuild();this.restoreView();this.renderTabs();
         this.root.showModal();this.flow.scrollLeft=this.flow.scrollWidth;this.toastBridge=new NativeToastBridge(this.root);
-        this.bindExecution();
+        this.bindExecution();this.queuePanel.mount();
         this.timer = setInterval(()=>this.tick(),650);
         this.tick();
     }
@@ -1374,7 +1486,7 @@ class Studio {
         }
         const hidden=[...errors].filter(([id])=>!visible.has(id)).map(([id,m])=>'#'+id+' · '+m.join(' · '));
         this.diagnosticBox.hidden=!general.length&&!hidden.length;this.diagnosticBox.textContent=[...general,...hidden].join('\n');
-        for(const f of this.fields||[]){const values=f.k==='combo'&&!inactive(f.n)?choices(f.w,f.n):null;const invalid=values?.length&&!values.some(v=>same(v,f.w.value));f.control.classList.toggle('vs-field-error',!!invalid);if(invalid)f.control.setAttribute('aria-invalid','true');else f.control.removeAttribute('aria-invalid');}
+        for(const f of this.fields||[]){const values=f.k==='combo'&&!inactive(f.n)?choices(f.w,f.n):null;const invalid=unavailableChoice(this.g,f.n,f.w,values);f.control.classList.toggle('vs-field-error',!!invalid);if(invalid)f.control.setAttribute('aria-invalid','true');else f.control.removeAttribute('aria-invalid');}
         this.paintStatus();
     }
     presetAllowed(){return this.alive()&&!this.busy&&!this.executionPending&&!this.refreshingModels&&!this.memoryRequest&&!this.presetBusy&&!this.dropping&&!switching&&!nativeRunActive()&&executionViews.get(this.path)?.phase!=='queued';}
@@ -1474,7 +1586,7 @@ class Studio {
     }
     saveView(){if(!this.path)return;viewSessions.set(this.path,{scroll:this.left.scrollTop,filter:this.filter.value,open:new Map((this.cards||[]).map(c=>[c.card.dataset.nodeId,{open:this.searchOpenStates?.get(c.card.dataset.nodeId)??c.card.open,mode:c.mode}])),rail:this.railOpen,auto:this.autoRail,selected:this.selected,follow:this.followLatest});}
     restoreView(){const v=viewSessions.get(this.path);if(!v)return;this.filter.value=v.filter;for(const c of this.cards||[])if(v.open.has(c.card.dataset.nodeId)){const saved=v.open.get(c.card.dataset.nodeId);if(saved.mode===c.mode)c.card.open=saved.open;}this.applyFilter();this.followLatest=v.follow;if(this.allAssets().some(i=>resultKey(i)===v.selected))this.selected=v.selected;this.renderSelection();requestAnimationFrame(()=>{this.left.scrollTop=v.scroll;});}
-    renderTabs(){const opened=list(workspace()?.openWorkflows);const key=JSON.stringify(opened.map(w=>[workflowPath(w),!!w.isModified,workflowPath(w)===activePath(),executionViews.get(workflowPath(w))?.phase]));if(key===this.tabsKey)return;this.tabsKey=key;this.tabs.replaceChildren();for(const w of opened){const path=workflowPath(w);if(!path)continue;const active=path===activePath(),name=path.split('/').pop().replace(/\.json$/i,'');const tab=el('div','vs-tab'+(active?' vs-tab-active':''));const phase=executionViews.get(path)?.phase;if(phase==='running'||phase==='queued'){tab.classList.add('vs-tab-'+phase);const dot=el('span','vs-tab-run-dot');dot.title=phase==='running'?'Running':'Queued';dot.setAttribute('aria-label',dot.title);tab.append(dot);}const select=button((w.isModified?'• ':'')+name,()=>switchStudioTab(path,false),'vs-tab-name');select.title=path+(phase==='running'?' · Running':phase==='queued'?' · Queued':'');select.setAttribute('role','tab');select.setAttribute('aria-selected',String(active));const close=button('×',()=>switchStudioTab(path,true),'vs-tab-close');close.title='Close '+name;close.setAttribute('aria-label','Close '+name);tab.addEventListener('mousedown',e=>{if(e.button===1){e.preventDefault();e.stopPropagation();}});
+    renderTabs(){const opened=list(workspace()?.openWorkflows);const key=JSON.stringify(opened.map(w=>[workflowPath(w),!!w.isModified,workflowPath(w)===activePath(),queuePhaseForPath(workflowPath(w))]));if(key===this.tabsKey)return;this.tabsKey=key;this.tabs.replaceChildren();for(const w of opened){const path=workflowPath(w);if(!path)continue;const active=path===activePath(),name=path.split('/').pop().replace(/\.json$/i,'');const tab=el('div','vs-tab'+(active?' vs-tab-active':''));const phase=queuePhaseForPath(path);if(phase==='running'||phase==='queued'){tab.classList.add('vs-tab-'+phase);const dot=el('span','vs-tab-run-dot');dot.title=phase==='running'?'Running':'Queued';dot.setAttribute('aria-label',dot.title);tab.append(dot);}const select=button((w.isModified?'• ':'')+name,()=>switchStudioTab(path,false),'vs-tab-name');select.title=path+(phase==='running'?' · Running':phase==='queued'?' · Queued':'');select.setAttribute('role','tab');select.setAttribute('aria-selected',String(active));const close=button('×',()=>switchStudioTab(path,true),'vs-tab-close');close.title='Close '+name;close.setAttribute('aria-label','Close '+name);tab.addEventListener('mousedown',e=>{if(e.button===1){e.preventDefault();e.stopPropagation();}});
         tab.addEventListener('auxclick',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();void switchStudioTab(path,true);});
         tab.append(select,close);this.tabs.append(tab);if(active)requestAnimationFrame(()=>{if(tab.isConnected){const a=tab.getBoundingClientRect(),b=this.tabs.getBoundingClientRect();if(a.left<b.left)this.tabs.scrollLeft-=b.left-a.left;if(a.right>b.right)this.tabs.scrollLeft+=a.right-b.right;}});}}
 
@@ -1483,7 +1595,7 @@ class Studio {
         if (this.closed) return;
         // Explicitly commit the focused field before returning to the canvas.
         if (this.root.contains(document.activeElement)) document.activeElement.blur();
-        this.dropDialog?.close();this.presetDialog?.close();this.builder?.close();this.saveView();this.closed=true;stopSettingsHandoff(this,false);unbindLocale(this.root);this.toastBridge?.close();this.toastBridge=null; this.stopHandoff(); clearInterval(this.timer); this.unbindExecution();this.clearLive();clearTimeout(this.progressHideTimer);if(this.viewer.open)this.viewer.close();
+        this.dropDialog?.close();this.presetDialog?.close();this.builder?.close();this.saveView();this.closed=true;this.queuePanel?.close();stopSettingsHandoff(this,false);unbindLocale(this.root);this.toastBridge?.close();this.toastBridge=null; this.stopHandoff(); clearInterval(this.timer); this.unbindExecution();this.clearLive();clearTimeout(this.progressHideTimer);if(this.viewer.open)this.viewer.close();
         this.disposeVideoThumbs();for(const v of this.root.querySelectorAll('video'))releaseVideo(v);
         this.root.close(); this.root.remove(); if (current === this) current=null;
     }
@@ -1492,7 +1604,7 @@ class Studio {
         const oldCards=new Map((this.cards||[]).map(c=>[c.card.dataset.nodeId,c]));const openStates=new Map((this.cards||[]).map(c=>[c.card.dataset.nodeId,c.card.open]));const advancedStates=new Map((this.cards||[]).map(c=>[c.card.dataset.nodeId,c.card.querySelector(':scope > .vs-node-body > .vs-advanced')?.open]));
         const scroll=[this.left.scrollTop,this.right.scrollTop,this.layout.scrollTop];
         for(const v of this.sections.querySelectorAll('video'))releaseVideo(v);
-        this.sections.replaceChildren(); this.fields=[]; this.cards=[]; this.inputSlots=new Map(); this.sideInputsKey=null;
+        this.sections.replaceChildren(); this.fields=[]; this.cards=[]; this.inputSlots=new Map(); this.maskButtons=[]; this.sideInputsKey=null;
         const all = nodes(this.g); let hidden=0, disabled=0;
         const canvasGroups=discoverCanvasGroups(this.g),inventory=builderInventory(this.g,canvasGroups,new Set(workflowDiagnostics(this.g,this.path).nodes.keys())), layout=readLayout(this.path), sections=layoutSections(layout,canvasGroups.length>0), groups=new Map(sections.map(x=>[x.id,[]]));
         for(const n of all){if(noteKind(n))continue;if(inactive(n))disabled++;else {const actions=new Set([...actionWidgets(n),...multiImageCommands(n).map(c=>c.widget)]);hidden+=(n.widgets||[]).filter(w=>!kind(n,w)&&!actions.has(w)).length;}}
@@ -1562,7 +1674,8 @@ class Studio {
                 if(!canvasGroup){
                     const tools=el('div','vs-native-tools');
                     const slotActions=multiImageCommands(n);
-                    if(actions.length||slotActions.length)tools.append(el('span','vs-native-label','Native Tools'));
+                    const mask=supportsMask(n)&&!actions.some(w=>/maskeditor/.test(normalize(actionName(w))));
+                    if(actions.length||slotActions.length||mask)tools.append(el('span','vs-native-label','Native Tools'));
                     if(slotActions.length){
                         for(let i=0;i<slotActions.length;i+=2){
                             const row=el('div','vs-multi-image-actions');
@@ -1575,8 +1688,9 @@ class Studio {
                         }
                     }
                     for(const w of actions) { const b=button(displayAction(w),e=>this.openNative(n,w,e),'vs-native-action'); applyHelp(b,help(n,w)); b.disabled=inactive(n); tools.append(b); }
+                    if(mask){const b=button(MASK_LABEL,e=>this.openMaskEditor(n,e),'vs-native-action');b.title=isVicMultiImage(n)?'Edit the selected image slot in the native Mask Editor.':'Edit the selected image in the native Mask Editor.';b.disabled=!maskTarget(n);this.maskButtons.push({n,b});tools.append(b);}
                     tools.append(button('Open Node on Canvas',()=>this.openNative(n,null),'vs-native-action'));
-                    if(actions.length)tools.append(el('p','vs-summary','Native editors open over Studio when supported.')); 
+                    if(actions.length||mask)tools.append(el('p','vs-summary','Native editors open over Studio when supported.')); 
                     if(dropLoader(n))tools.append(el('p','vs-drop-hint',isVideoLoader(n)?'Drop a video onto this panel to load it.':'Drop an image onto this panel to load it.'));
                     const preview=this.inputSlots.get(String(n.id));
                     if(slotActions.length&&preview)body.insertBefore(tools,preview);else body.append(tools);
@@ -1757,15 +1871,28 @@ class Studio {
             if(this.alive())this.rebuild();
         }
     }
-    openNative(n,w,event) {
-        if(!this.alive() || this.busy || this.presetBusy || this.suspended || (w&&inactive(n)) || !nodes(this.g).includes(n)) return;
+    openMaskEditor(n,event){
+        if(!this.alive()||this.suspended||this.busy||this.presetBusy||this.dropping||this.refreshingModels||this.memoryRequest)return;
+        if(this.root.contains(document.activeElement))document.activeElement.blur();
+        const target=maskTarget(n);
+        if(!target){this.message(MASK_UNAVAILABLE,true);return;}
+        this.openNative(n,null,event,()=>{
+            const live=maskTarget(n);
+            if(!live||live.w!==target.w||live.value!==target.value)throw Error(MASK_UNAVAILABLE);
+            const action=nativeMaskAction(n);
+            if(!action)throw Error(MASK_UNAVAILABLE);
+            return action();
+        });
+    }
+    openNative(n,w,event,command=null) {
+        if(!this.alive() || this.busy || this.presetBusy || this.suspended || ((w||command)&&inactive(n)) || !nodes(this.g).includes(n)) return;
         if(w && !actionWidgets(n,adapterFor(n)).includes(w)) { this.message('This native action is no longer available. Reopen Studio if needed.',true); return; }
         if(this.root.contains(document.activeElement)) document.activeElement.blur();
         if(!this.alive() || (w && !actionWidgets(n,adapterFor(n)).includes(w))) return;
-        if(!w){returnToCanvas(this);requestAnimationFrame(()=>fitNode(n));return;}
-        const actionLabel=normalize(actionName(w));
+        if(!w&&!command){returnToCanvas(this);requestAnimationFrame(()=>fitNode(n));return;}
+        const actionLabel=command?'openmaskeditor':normalize(actionName(w));
         const fileAction=/upload|choosefile|replace(image|video|file)|selectfile/i.test(actionLabel);
-        const generic=!adapterAction(w,adapterFor(n));
+        const generic=!command&&!adapterAction(w,adapterFor(n));
         const simpleAction=generic&&!fileAction&&!/^(open|select|choose|browse|view|edit|launch)|editor|dialog|gallery|manager|picker/.test(actionLabel);
         // The native Load Image upload callback launches an OS file picker, not a canvas modal.
         // Invoke synchronously under the original click gesture without closing Studio.
@@ -1810,12 +1937,12 @@ class Studio {
         h.timer=setInterval(check,120);
         try {
             app.canvas?.selectNode?.(n);app.canvas?.centerOnNode?.(n);
-            const dom=actionElement(w);
-            const result=dom ? dom.click() : w.callback.call(w,w.value,app.canvas,n,app.canvas?.graph_mouse ?? [0,0],event);
-            if(result && typeof result.then==='function') result.then(()=>{if(this.handoff===h){h.settledAt=performance.now();if(fileAction)h.finished=true;check();}}).catch(err=>{notifyLibraryError(err);if(this.handoff===h)this.resumeNative();});
+            const dom=command?null:actionElement(w);
+            const result=command?command():dom ? dom.click() : w.callback.call(w,w.value,app.canvas,n,app.canvas?.graph_mouse ?? [0,0],event);
+            if(result && typeof result.then==='function') result.then(()=>{if(this.handoff===h){h.settledAt=performance.now();if(fileAction)h.finished=true;check();}}).catch(err=>{notifyLibraryError(err);if(this.handoff===h){this.resumeNative();if(command&&this.alive())this.message(MASK_UNAVAILABLE,true);}});
             else h.settledAt=performance.now();
             app.canvas?.setDirty?.(true,true);check();
-        } catch(err){notifyLibraryError(err);this.resumeNative();}
+        } catch(err){notifyLibraryError(err);this.resumeNative();if(command&&this.alive())this.message(MASK_UNAVAILABLE,true);}
     }
     markDrop(card){if(this.dropCard===card)return;this.dropCard?.classList.remove('vs-drop-target');this.dropCard=card;card?.classList.add('vs-drop-target');}
     async handleDrop(event){
@@ -1856,7 +1983,9 @@ class Studio {
             video.addEventListener('loadedmetadata',()=>{error.hidden=true;});
             tile.append(video,error);
         }else{
-            const im=el('img');im.src=item.url;im.alt=item.label;im.loading='lazy';tile.append(im);
+            const im=el('img');im.alt=item.label;im.loading='lazy';
+            const note=ok=>{if(this.alive()&&im.isConnected)noteInputImageProof(this.g,item.url,ok);};
+            im.addEventListener('load',()=>note(true));im.addEventListener('error',()=>note(false));im.src=item.url;tile.append(im);
         }
         tile.append(el('figcaption','',item.label));return tile;
     }
@@ -1869,6 +1998,7 @@ class Studio {
         if(side)container.hidden=!items.length;
     }
     refreshInputs() {
+        for(const {n,b} of this.maskButtons||[])b.disabled=!maskTarget(n);
         const items=inputImages(this.g),isVideo=i=>i.inputKind==='video'||i.mediaKind==='video',imgs=items.filter(i=>!isVideo(i)),videos=items.filter(isVideo);
         for(const [id,slot] of this.inputSlots||[])this.syncInputTiles(slot,items.filter(i=>i.nodeId===id),true);
         this.syncInputTiles(this.inputGallery,imgs);this.inputSection.hidden=!imgs.length;
@@ -2035,11 +2165,12 @@ class Studio {
             b.title=!available?spec.label+' unavailable on this frontend':pending?spec.label+' requested…':running?spec.help+' Wait until generation finishes.':spec.help;
             b.setAttribute('aria-busy',String(pending));
         }
-        this.interruptButton.disabled=!running;this.syncPresets(); 
+        this.interruptButton.disabled=!running||nativeQueue.mutating;this.syncPresets(); 
     }
     async interrupt(){
+        if(nativeQueue.mutating)return;
         const q=nativeQueueSettings();if(q?.mode==='instant-running')q.mode='instant-idle';
-        try{const command=app.extensionManager?.command;if(typeof command?.execute==='function'&&list(command?.commands).some(c=>c.id==='Comfy.Interrupt'))await command.execute('Comfy.Interrupt');else if(typeof api?.interrupt==='function')await api.interrupt();else throw Error('Native interrupt unavailable');this.message('Interrupt requested');}catch(e){this.message(String(e.message||e),true);}
+        try{const command=app.extensionManager?.command;if(typeof command?.execute==='function'&&list(command?.commands).some(c=>c.id==='Comfy.Interrupt'))await command.execute('Comfy.Interrupt');else if(typeof api?.interrupt==='function')await api.interrupt();else throw Error('Native interrupt unavailable');this.message('Interrupt requested');}catch(e){this.message(String(e.message||e),true);}finally{nativeQueue.invalidate(true);}
     }
     bindExecution(){installExecution();const state=executionViews.get(this.path);if(state)this.applyExecution(state);}
     unbindExecution(){}
@@ -2072,19 +2203,20 @@ class Studio {
         if(this.suspended)return;
         this.toastBridge?.sync();
         if((!this.sections.contains(document.activeElement)||!document.activeElement?.matches('textarea,input:not([type=checkbox]):not([type=button]),select:not(.vs-mode-select)'))&&(graphSignature(this.g)!==this.structureKey||JSON.stringify([...workflowDiagnostics(this.g,this.path).nodes.keys()].sort())!==this.diagnosticCardKey))this.rebuild();
-        this.fields.forEach(f=>this.syncField(f));this.syncDiagnostics();this.syncRunControls();this.renderFlow(executionViews.get(this.path));if(!liveEnabled()){this.clearLive();this.lastLiveBlob=null;}else{const state=executionViews.get(this.path);if(state?.phase==='running'&&state.blob&&this.lastLiveBlob!==state.blob){this.lastLiveBlob=state.blob;this.showLive(state.blob);}}this.renderTabs();this.refreshImages(); this.refreshInputs();
+        this.fields.forEach(f=>this.syncField(f));this.syncDiagnostics();this.syncRunControls();this.renderFlow(executionViews.get(this.path));if(!liveEnabled()){this.clearLive();this.lastLiveBlob=null;}else{const state=executionViews.get(this.path);if(state?.phase==='running'&&state.blob&&this.lastLiveBlob!==state.blob){this.lastLiveBlob=state.blob;this.showLive(state.blob);}}this.renderTabs();this.refreshImages(); this.refreshInputs();this.queuePanel?.render();
     }
     async run(number=0) {
         if(this.busy || this.executionPending || this.refreshingModels || this.memoryRequest || this.presetBusy || !this.alive() || !nodes(this.g).length) return;
         if(this.root.contains(document.activeElement)) document.activeElement.blur();
-        const count=batchValue(this.batchCount.value);const q=nativeQueueSettings();fallbackBatch=count;if(q)q.batchCount=count;this.batchCount.value=String(count);this.busy=true; this.syncRunControls();this.progressBox.hidden=false;this.progressBar.removeAttribute('value'); this.message('Submitting to native ComfyUI queue…');const pending={path:this.path,graph:this.g};pendingSubmission=pending;const prior=executionViews.get(this.path);if(prior?.phase==='error'){executionViews.delete(this.path);this.syncDiagnostics();this.message('Submitting to native ComfyUI queue…');}
+        const count=batchValue(this.batchCount.value);const q=nativeQueueSettings();fallbackBatch=count;if(q)q.batchCount=count;this.batchCount.value=String(count);this.busy=true; this.syncRunControls();if(!this.liveJob){this.progressBox.hidden=false;this.progressBar.removeAttribute('value');this.message('Submitting to native ComfyUI queue…');}const pending={path:this.path,graph:this.g};pendingSubmission=pending;const prior=executionViews.get(this.path);if(prior?.phase==='error'){executionViews.delete(this.path);this.syncDiagnostics();this.message('Submitting to native ComfyUI queue…');}
         try {
             const result=await app.queuePrompt(number,count);
+            const accepted=queueJobId(result);if(accepted)rememberQueueOwner(accepted,pending.path);
             if(result!==false&&q?.mode==='instant-idle'&&this.alive())q.mode='instant-running';
             if(!this.alive()) return;
-            if(result===false){this.progressBox.hidden=!this.liveJob;executionViews.set(this.path,{phase:'error',label:'Queue refused · inspect Workflow errors'});this.syncDiagnostics();this.message('Queue refused · inspect Workflow errors',true);}else if((executionViews.get(this.path)===prior||prior?.phase==='error'&&!executionViews.has(this.path))&&!this.liveJob){const id=result?.prompt_id??result?.promptId;if(id)jobOwners.set(String(id),this.path);const state={id:id?String(id):null,path:this.path,phase:'queued',trace:[],traceOmitted:0};executionViews.set(this.path,state);this.applyExecution(state);}
-        } catch(err) { console.error('[VicNodes Studio] queue failed',err); if(this.alive()) {this.progressBox.hidden=!this.liveJob;executionViews.set(this.path,{phase:'error',label:'Queue failed',failure:{message:diagnosticMessage(err)}});this.syncDiagnostics();this.message('Queue failed · '+diagnosticMessage(err),true);} }
-        finally { if(pendingSubmission===pending)pendingSubmission=null;this.busy=false; if(this.alive()) { this.syncRunControls(); this.tick(); } }
+            if(result===false){this.progressBox.hidden=!this.liveJob;if(!this.liveJob)executionViews.set(this.path,{phase:'error',label:'Queue refused · inspect Workflow errors'});this.syncDiagnostics();this.message('Queue refused · inspect Workflow errors',true);}else if((executionViews.get(this.path)===prior||prior?.phase==='error'&&!executionViews.has(this.path))&&!this.liveJob){const id=result?.prompt_id??result?.promptId;if(id)jobOwners.set(String(id),this.path);const state={id:id?String(id):null,path:this.path,phase:'queued',trace:[],traceOmitted:0};executionViews.set(this.path,state);this.applyExecution(state);}
+        } catch(err) { console.error('[VicNodes Studio] queue failed',err); if(this.alive()) {this.progressBox.hidden=!this.liveJob;if(!this.liveJob)executionViews.set(this.path,{phase:'error',label:'Queue failed',failure:{message:diagnosticMessage(err)}});this.syncDiagnostics();this.message('Queue failed · '+diagnosticMessage(err),true);} }
+        finally { if(pendingSubmission===pending)pendingSubmission=null;this.busy=false;nativeQueue.invalidate(true); if(this.alive()) { this.syncRunControls(); this.tick(); } }
     }
 }
 // Workflow Library: use the existing ComfyUI workspace, never write workflow files.
@@ -2093,6 +2225,58 @@ const list = value => Array.isArray(value) ? value : [];
 const workflowPath = w => typeof w?.path === 'string' ? w.path : '';
 const activePath = () => workflowPath(workspace()?.activeWorkflow);
 const viewSessions=new Map(),executionViews=new Map(),jobOwners=new Map();
+// Unlike the live preview's historical fallback, queue names must not guess
+// that an unidentified external job belongs to whichever tab happens to be open.
+const confirmedQueueOwners=new Map();
+function rememberQueueOwner(id,path){
+    if(!id||!path)return;
+    confirmedQueueOwners.delete(id);confirmedQueueOwners.set(id,path);jobOwners.set(id,path);
+    while(confirmedQueueOwners.size>1000)confirmedQueueOwners.delete(confirmedQueueOwners.keys().next().value);
+    while(jobOwners.size>500)jobOwners.delete(jobOwners.keys().next().value);
+}
+function queuePathForWorkflowId(id){
+    if(id==null||!String(id))return null;
+    const w=workspace(),opened=[...list(w?.openWorkflows),w?.activeWorkflow].filter(Boolean);
+    const matches=new Set(opened.filter(item=>[item.graph?.id,item.activeState?.id,item===w?.activeWorkflow?graph()?.id:null].some(x=>x!=null&&String(x)===String(id))).map(workflowPath).filter(Boolean));
+    return matches.size===1?[...matches][0]:null;
+}
+function queuePath(job){return confirmedQueueOwners.get(job.id)||queuePathForWorkflowId(job.workflowId);}
+function describeQueueJob(job,progress){
+    const path=queuePath(job),w=list(workspace()?.openWorkflows).find(w=>workflowPath(w)===path),g=path===activePath()?graph():w?.graph;
+    const name=path?String(w?.filename||path.split('/').pop()).replace(/\.json$/i,''):job.workflowName;
+    const state=path?executionViews.get(path):null,matching=state?.id===job.id&&state.phase==='running'?state:null;
+    const id=progress?.node??matching?.node, n=id!=null?nodes(g).find(n=>String(n.id)===String(id)):null;
+    return {name,path,node:id==null?null:n?title(n):'Node #'+id,fraction:progress?.fraction??matching?.fraction??null};
+}
+function queuePhaseForPath(path){
+    if(!nativeQueue.error){
+        if(nativeQueue.snapshot.running.some(j=>queuePath(j)===path))return 'running';
+        if(nativeQueue.snapshot.pending.some(j=>queuePath(j)===path))return 'queued';
+        // A fresh server snapshot wins over a stale socket phase or missed
+        // terminal event, without discarding the preview's execution history.
+        const state=executionViews.get(path);
+        if(nativeQueue.fresh&&['running','queued'].includes(state?.phase)&&!nativeQueue.snapshot.running.some(j=>j.id===state.id)&&!nativeQueue.snapshot.pending.some(j=>j.id===state.id))return undefined;
+    }
+    return executionViews.get(path)?.phase;
+}
+function reconcileQueueSnapshot(snapshot){
+    queueRemaining=snapshot.count;if(current?.alive())current.footerInfo.textContent=`Native ComfyUI queue · ${snapshot.count} remaining`;
+    const jobs=[...snapshot.running,...snapshot.pending],ids=new Set(jobs.map(j=>j.id));
+    for(const j of jobs){const path=queuePath(j);if(path)rememberQueueOwner(j.id,path);}
+    // The queue can be changed from the native canvas or another window; do
+    // not strand a tab/status in Queued after all its accepted prompts vanish.
+    for(const [path,state] of executionViews){
+        if(state.phase!=='queued'||pendingSubmission?.path===path||current?.path===path&&current.busy)continue;
+        if(state.id&&ids.has(String(state.id)))continue;
+        const next=snapshot.pending.find(j=>queuePath(j)===path)||snapshot.running.find(j=>queuePath(j)===path);
+        if(next){executionViews.set(path,{...state,id:next.id});continue;}
+        if(!state.id&&jobs.some(j=>!queuePath(j)))continue;
+        executionViews.delete(path);
+        if(current?.path===path&&current.alive()&&!current.liveJob){current.progressBox.hidden=true;current.renderFlow(null);current.message('Ready · active Workflow');}
+    }
+    if(current?.alive()){current.renderTabs();current.syncRunControls();}
+}
+const nativeQueue=new NativeQueueMonitor(api,reconcileQueueSnapshot);
 const jobTimings=new Map(),outputJobs=new Map(),seenOutputs=new Map();
 function formatDuration(ms){const sec=Math.max(0,ms/1000);return sec<60?`${sec.toFixed(1)}s`:`${Math.floor(sec/60)}m ${(sec%60).toFixed(1)}s`;}
 function rememberJob(id,path,confirmed){if(jobTimings.has(id))return;const baseline=new Set(seenOutputs.get(path)||[]);if(path===activePath())for(const i of outputMedia(graph()))baseline.add(resultKey(i));jobTimings.set(id,{start:confirmed?performance.now():null,baseline});while(jobTimings.size>500)jobTimings.delete(jobTimings.keys().next().value);}
@@ -2134,7 +2318,6 @@ let executionInstalled=false,activeSocketJob=null,queueRemaining=null,pendingSub
 function installExecution(){
     if(executionInstalled||!api?.addEventListener)return;executionInstalled=true;
     const on=(name,fn)=>api.addEventListener(name,e=>fn(e.detail));
-    const workflowIds=()=>[graph()?.id,workspace()?.activeWorkflow?.activeState?.id].filter(x=>x!=null).map(String);
     const jobId=d=>d&&typeof d==='object'?(d.prompt_id??d.jobId??d.promptId):null;
     const nodeLabel=id=>title(nodes(graph()).find(n=>String(n.id)===String(id))||{title:`Node #${id}`});
     const publish=(path,state)=>{
@@ -2142,9 +2325,10 @@ function installExecution(){
         state=updateExecutionTrace(executionViews.get(path),state,id=>{const n=nodes(live).find(n=>String(n.id)===String(id));return n?title(n):'Node #'+id;});
         executionViews.set(path,state);if(current?.path===path&&current.alive())current.applyExecution(state);if(current?.alive()){current.renderTabs();current.syncRunControls();}};
     function owner(id,d,allowActive=false){
-        if(!id)return null;id=String(id);const known=jobOwners.get(id);if(known)return known;
+        if(!id)return null;id=String(id);const certain=confirmedQueueOwners.get(id);if(certain)return certain;
         const wf=d?.workflow_id??d?.workflowId;let path=null;
-        if(wf!=null){const match=list(workspace()?.openWorkflows).find(w=>[w.graph?.id,w.activeState?.id].some(x=>x!=null&&String(x)===String(wf)));if(match)path=workflowPath(match);else if(workflowIds().includes(String(wf)))path=activePath();}
+        if(wf!=null){path=queuePathForWorkflowId(wf);if(path)rememberQueueOwner(id,path);}
+        else if(jobOwners.has(id))return jobOwners.get(id);
         else if(pendingSubmission)path=pendingSubmission.path;
         else if(allowActive){const queued=[...executionViews.entries()].filter(([,v])=>v.phase==='queued'&&(!v.id||String(v.id)===id));if(queued.length===1)path=queued[0][0];else if(!queued.length)path=activePath();}
         if(path){jobOwners.set(id,path);if(jobOwners.size>500)jobOwners.delete(jobOwners.keys().next().value);return path;}return null;
@@ -2154,7 +2338,7 @@ function installExecution(){
     function update(state,patch){if(state)publish(state.path,{...state,...patch});}
     function finish(d,error,label){const state=running(d);if(!state){const id=jobId(d)??activeSocketJob;if(id!=null&&String(id)===activeSocketJob){activeSocketJob=null;if(current?.alive())current.syncRunControls();}return;}const timing=jobTimings.get(state.id);if(timing?.start!=null&&!error)timing.duration=performance.now()-timing.start;update(state,{phase:error?'error':'success',fraction:error?0:1,label,blob:null,interrupted:label==='Execution interrupted',failure:error&&label!=='Execution interrupted'?{node:d?.display_node??d?.node_id??d?.node??state.node,message:diagnosticMessage(d?.exception_message??d?.exception_type??label)}:null});if(activeSocketJob===state.id)activeSocketJob=null;if(current?.alive())current.syncRunControls();if(!error)void recoverVideoHistory(state);}
     on('execution_start',d=>start(jobId(d)??(typeof d==='string'?d:null),d,true));
-    on('promptQueued',d=>{const id=jobId(d);if(id&&pendingSubmission)jobOwners.set(String(id),pendingSubmission.path);});
+    on('promptQueued',d=>{const id=jobId(d);if(id){const path=queuePathForWorkflowId(d?.workflow_id??d?.workflowId)||pendingSubmission?.path;if(path)rememberQueueOwner(String(id),path);}});
     on('executing',d=>{const state=running(d,true);if(!state)return;const object=d!==null&&typeof d==='object';const id=object?(d.display_node??d.node):d;
         // Legacy clients emit the node ID directly; an object missing node is not a terminal event.
         if(id==null){if(d===null){if(state.node!=null)finish({prompt_id:state.id},false,'Execution complete');}else if(object&&Object.prototype.hasOwnProperty.call(d,'node')&&d.node===null&&jobId(d)){/* explicit success or legacy queue-idle fallback below */update(state,{label:'Finalizing Workflow…',fraction:null,terminalHint:true});}return;}
@@ -2169,7 +2353,7 @@ function installExecution(){
     on('execution_success',d=>finish(d,false,'Execution complete'));
     on('execution_error',d=>finish(d,true,'Execution failed'));
     on('execution_interrupted',d=>finish(d,true,'Execution interrupted'));
-    on('status',d=>{const q=d?.exec_info?.queue_remaining;if(!Number.isFinite(q))return;queueRemaining=q;if(current&&!current.closed)current.footerInfo.textContent=`Native ComfyUI queue · ${q} remaining`;const state=running(null);if(q===0&&state?.terminalHint)finish({prompt_id:state.id},false,'Execution complete');});
+    on('status',d=>{const q=queueCount(d);if(q==null)return;queueRemaining=q;if(current&&!current.closed)current.footerInfo.textContent=`Native ComfyUI queue · ${q} remaining`;const state=running(null);if(q===0&&state?.terminalHint)finish({prompt_id:state.id},false,'Execution complete');});
 }
 function entries() {
     const store = workspace();

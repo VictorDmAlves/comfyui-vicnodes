@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .core.sampling_engine import execute
+from .core.sampling_engine import execute, native_sampler_names, native_scheduler_names
 
 
 class MOSSSmartSampler:
@@ -24,12 +24,12 @@ class MOSSSmartSampler:
                                  "tooltip": "Steps for the selected profile. Presets fill this field automatically; manual edits select Custom. Defaults: Fast 25, Balanced 35, Realism 40, Quality 50, Turbo 8. Legacy workflows with 0 still use preset steps. Ignored when external SIGMAS are connected. Stage Weighted needs at least 3."}),
                 "cfg": ("FLOAT", {"default": 4.0, "min": 0.0, "max": 30.0, "step": 0.1,
                                   "tooltip": "Guidance strength. Presets fill CFG automatically: 4.0 for Fast/Balanced/Realism/Quality, 1.0 for Turbo. Manual edits select Custom. Legacy workflows with CFG 0 still use preset CFG. At CFG 1.0, negative guidance generally has no effect."}),
-                "sampler_name": (["euler", "er_sde", "sa_solver"],
+                "sampler_name": (native_sampler_names(),
                                  {"default": "euler",
-                                  "tooltip": "ComfyUI sampling solver: euler, er_sde or sa_solver. Euler is the tested 8-step Turbo baseline; try sa_solver for Standard. Ignored when an external SAMPLER input is connected."}),
-                "scheduler": (["simple", "sgm_uniform", "beta"],
+                                  "tooltip": "Choose any sampler supported by this ComfyUI installation. Euler is the tested 8-step Turbo baseline; sa_solver is a Standard option. Ignored when an external SAMPLER input is connected. Not every sampler is validated for MOSS-Image."}),
+                "scheduler": (native_scheduler_names(),
                               {"default": "simple",
-                               "tooltip": "Native ComfyUI sigma schedule: simple, sgm_uniform or beta. Sets the baseline noise levels before any Stage Weighted / Smooth Warp adjustment. Ignored when external SIGMAS are connected."}),
+                               "tooltip": "Choose any native ComfyUI sigma scheduler. Sets the baseline schedule for Native Reference, Stage Weighted and Smooth Warp. Ignored when external SIGMAS are connected."}),
                 "denoise": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0,
                                     "step": 0.01,
                                     "tooltip": "1.0 = full sampling (usual TXT2IMG). Below 1.0 = partial native schedule (useful for IMG2IMG). 0.0 returns the input latent unchanged when using the node's own schedule. Ignored when external SIGMAS are connected."}),
@@ -61,7 +61,7 @@ class MOSSSmartSampler:
     FUNCTION = "sample"
     CATEGORY = "VicNodes/MOSS Smart Sampler"
     DESCRIPTION = (
-        "MOSS Smart Sampler v1.2.1: Stage Weighted / Smooth Warp with adjustable Sigma Strength. "
+        "MOSS Smart Sampler v1.2.2: Stage Weighted / Smooth Warp with adjustable Sigma Strength. "
         "Native sampler backend, inherited model shift, Turbo 8-step preset; optional external SAMPLER and SIGMAS inputs."
     )
 

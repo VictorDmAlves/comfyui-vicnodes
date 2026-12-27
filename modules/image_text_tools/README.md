@@ -12,6 +12,18 @@ Image and Text Tools provides six complementary nodes for loading and resizing i
 
 ## Latest release
 
+### 1.1.0
+- Added Smart Photo Finish, a resolution-aware photographic finishing node.
+- Added eight photographic presets and a fully customizable mode.
+- Added optical blur, sensor noise, film grain, high ISO noise, and additional noise models.
+- Added stage-specific processing for first-pass, second-pass, and final upscaled images.
+- Added adaptive grain sizing, detail preservation, shadow weighting, and chrominance controls.
+- Added deterministic per-image seeds and CPU/GPU processing.
+- Supports image batches and mixed-resolution lists without changing image dimensions.
+- Updated documentation and parameter tooltips.
+- Preserved backward compatibility with all existing nodes.
+- No additional dependencies required.
+
 ### 1.0.1
 - Fixed Any Switch dynamic input expansion, automatic socket removal, and output type propagation.
 - Improved Any Switch connection handling and graph update scheduling.
@@ -90,6 +102,7 @@ This is a local safeguard, not a sandbox for malicious concurrent filesystem mod
 | Save Image Dataset | Export image/caption pairs with matching filenames. |
 | Any Switch | Forward the first available value with a dynamically typed output. |
 | Display Any | Inspect any connected value as read-only text. |
+| Smart Photo Finish | Apply photographic blur and noise with resolution-aware control. |
 
 ### Load Images From Directory
 
@@ -229,6 +242,141 @@ Connect any output to `source` and queue the Workflow. The node displays the res
 
 The display is text-only, not an image preview. Large or deeply nested results are truncated to keep the interface responsive; tensors are summarized without transferring their contents to the CPU. The last displayed text is stored in node properties when saving a Workflow, so avoid sharing Workflows containing private text. PNG metadata saved by another node during the same execution may contain an earlier value. Display Any is an output node and can cause connected upstream branches to execute. The frontend extension is under `web/image_text_tools/`; restart ComfyUI and refresh the browser after installation. Designed for the classic node interface.
 
+### Smart Photo Finish
+
+Adds controlled optical softness, sensor-like noise, or film grain to decoded images. Use it after VAE Decode, after a second sampler's VAE Decode, or after an image upscaler. It does not run a diffusion model, alter the framing, resize the image, or synthesize new photographic details.
+
+#### Workflow controls
+
+| Parameter | Default | Purpose |
+|---|---|---|
+| `image` | — | Decoded IMAGE tensor, batch, or mixed-resolution list. |
+| `preset` | Natural Photo | Apply a named photographic look or select Custom for manual controls. |
+| `processing_stage` | Auto | Adjust blur and noise intensity for the selected stage. |
+| `strength` | 1.0 | Global blend with the input, from 0 (unchanged) to 1 (full effect). |
+| `resolution_adaptive` | true | Scale optical radius and grain size with the shorter image side. |
+| `seed` | 0 | Noise seed, with ComfyUI's standard fixed/randomize control. |
+| `device` | Auto | Auto uses the input CUDA/ROCm device if present, otherwise CPU. CPU or GPU can be selected explicitly. |
+
+Named presets populate the effect widgets in the classic interface. Editing an effect widget manually selects Custom; changing stage, global strength, resolution adaptation, seed, or device does not. Named presets also apply their defined effect values on the backend, including API-only execution. **Select Custom before connecting or sweeping individual effect parameters** with external nodes, Experiment Studio, or the API. Presets affect only the optical and noise controls; global controls remain independent.
+
+#### Photographic presets
+
+| Preset | Intended look |
+|---|---|
+| Natural Photo | Subtle lens softness and sensor noise. |
+| Amateur Smartphone | Slightly reduced digital sharpness and visible sensor texture. |
+| Compact Camera | Softer optics and mixed noise reminiscent of a compact camera. |
+| Low Light | More pronounced shadow and high-ISO texture. |
+| Analog Film | Correlated, two-scale film grain. |
+| Editorial Photo | Restrained grain and stronger detail preservation. |
+| Subtle Realism | Minimal intervention for already convincing images. |
+| Upscale Finish | Restore a fine photographic texture after upscaling. |
+| Custom | Configure each effect independently. |
+
+These are starting points rather than calibrated profiles of specific cameras, sensors, film stocks, or lenses.
+
+#### Optical controls
+
+| Parameter | Natural Photo | Purpose |
+|---|---|---|
+| `blur_type` | Lens Softness | Select an optical effect or None. |
+| `blur_strength` | 0.35 | Base optical sigma, in pixels at a 1024-pixel short side (0–3). |
+| `detail_preservation` | 0.80 | Reduce blur around high-contrast details (0–1). |
+| `motion_angle` | 0° | Motion Blur direction; 0° horizontal, 90° vertical (−180° to 180°). Ignored by other modes. |
+
+| Blur mode | Behavior |
+|---|---|
+| None | Disable optical processing. |
+| Lens Softness | Combine two Gaussian scales for an approximate optical point-spread effect. |
+| Gaussian Blur | Apply uniform Gaussian softness, with optional detail protection. |
+| Motion Blur | Simulate a symmetric directional exposure of approximately six times the effective sigma. |
+| Edge Softness | Gradually soften the image periphery while retaining the central area. |
+| Adaptive Softness | Use stronger local contrast protection to retain high-contrast details. |
+
+Detail preservation is based on local luminance differences, not face detection, segmentation, or sharpening. The node does not add synthetic depth-of-field or reconstruct out-of-focus detail.
+
+#### Noise controls
+
+| Parameter | Natural Photo | Purpose |
+|---|---|---|
+| `noise_type` | Sensor Noise | Select the noise or grain model. |
+| `noise_strength` | 0.015 | Approximate normalized amplitude before luminance weighting and blending (0–0.150). |
+| `grain_size` | 1.00 | Base grain spacing in pixels at a 1024-pixel short side (0.50–4.00). |
+| `shadow_noise` | 0.65 | Increase noise toward darker areas (0–1). |
+| `color_noise` | 0.10 | Relative chrominance contribution (0–1). |
+
+| Noise mode | Behavior |
+|---|---|
+| None | Disable noise. |
+| Sensor Noise | Approximate signal-dependent camera noise, with extra shadow weighting. |
+| Film Grain | Correlated two-scale grain with midtone response. |
+| High ISO Noise | Stronger sensor-like noise and chroma contribution. |
+| Gaussian Noise | Gaussian noise with the selected size and shadow weighting. |
+| Poisson Noise | Centered, signal-dependent Poisson shot noise. Grain size affects its optional chroma, not the pixel-level shot noise itself. |
+| Luminance Noise | Shared RGB noise without added chroma. Ignores `color_noise`. |
+| Chrominance Noise | Color deviations designed to preserve Rec.709 luma before clipping. Uses `noise_strength` directly and ignores `color_noise`. |
+| Mixed Noise | Two-scale grain combined with a sensor-like luminance response. |
+
+The grain field uses globally aligned interpolation for correlated noise. Effective grain spacing of one pixel or less uses independent pixel samples; Film Grain and Mixed Noise additionally use a coarser component. The seed is local to the node. Successive frames receive different deterministic seeds in their original batch/list order. Fixed seeds are reproducible on the same device and runtime; exact results can differ across hardware or PyTorch versions.
+
+#### Stage and resolution adaptation
+
+| Processing stage | Blur multiplier | Noise multiplier | Usage |
+|---|---:|---:|---|
+| Auto | 1.00× | 1.00× | General use, including single-sampler Workflows. |
+| First Sampler | 0.65× | 0.50× | Gentle processing after the initial decode. |
+| Second Sampler | 0.85× | 0.80× | Intermediate treatment following a second sampler. |
+| Final / Upscale | 1.00× | 1.00× | Full treatment after the final decode or upscaler. |
+
+Auto does not inspect upstream nodes or guess the stage from image dimensions. When resolution adaptation is enabled, optical sigma and grain spacing scale with the shorter side divided by 1024, limited to 0.25–4×. For example, a 0.60-pixel optical sigma becomes 1.20 pixels on a 2048-pixel short side before stage weighting. Noise amplitude does not increase merely because resolution increases. Disabling adaptation uses pixel values directly.
+
+#### Output and memory
+
+Returns IMAGE with the same dimensions, batch grouping, list order, device, and floating-point dtype as the input. RGBA alpha is copied unchanged; only RGB is processed. Active effects work in float32 and clamp RGB to the normalized range. A global strength of zero or both effects disabled returns the original tensor without copying it.
+
+Processing uses overlapping tiles for blur and globally aligned grain to avoid visible tile boundaries. Coarse noise maps are allocated on CPU, and GPU mode transfers image patches instead of uploading an entire CPU image. Full output batches are still retained in memory. CPU is a reliable option when the diffusion model or upscaler already occupies VRAM; GPU mode requires the CUDA/ROCm device selected by ComfyUI. MPS and other non-CUDA devices use CPU with Auto. Images above 100 million pixels or 32,768 pixels on either side are rejected; available memory may impose lower practical limits.
+
+#### Recommended Settings
+
+Smart Photo Finish can be used as a final photographic effect or as an intermediate image preparation step before generative refinement.
+
+Based on comparative tests using Krea 2 and SeedVR2, the following configurations provide practical starting points:
+
+| Workflow | Preset | Processing Stage | Strength |
+|---|---|---|---:|
+| Single Sampler | Amateur Smartphone | First Sampler | 0.80 |
+| Second Sampler | Amateur Smartphone | Second Sampler | 0.30 |
+| Final Upscale | Amateur Smartphone | Final / Upscale | 0.30 |
+| Stronger Photographic Finish | Amateur Smartphone | Final / Upscale | 0.50 |
+
+Keep `resolution_adaptive` enabled when working across different image resolutions.
+
+#### Hybrid Workflow (Recommended)
+
+The hybrid approach provided the best overall balance between photographic realism, natural texture, and detail preservation in our comparative tests.
+
+| Stage | Smart Photo Finish | Strength |
+|---|---|---:|
+| First Sampler | Enabled | 0.80 |
+| Second Sampler | Disabled | — |
+| After SeedVR2 | Enabled | 0.30 |
+
+Use the **Amateur Smartphone** preset in both instances, selecting the corresponding processing stage.
+
+The first instance introduces subtle photographic imperfections that may influence the subsequent generative refinement. The final instance restores controlled photographic grain after upscaling.
+
+#### Practical Recommendations
+
+- Apply the final photographic finish after SeedVR2 or any other restoration-based upscaler, as these models may attenuate previously applied grain.
+- Use moderate strengths when combining multiple instances to avoid excessive noise and loss of fine details.
+- Applying Smart Photo Finish at every stage is supported, but does not necessarily produce better results.
+- Use lower strengths for daylight photography and clean editorial images.
+- Use higher strengths or Low Light and Analog Film presets when a more pronounced photographic character is desired.
+- Keep sampler and noise seeds fixed when comparing configurations.
+
+These recommendations are based on visual comparisons using Krea 2 and SeedVR2. Optimal settings may vary depending on the model, denoise strength, resolution, lighting, and desired photographic aesthetic.
+
 ## Example Workflows
 
 ### Bulk image processing
@@ -263,6 +411,13 @@ Enter a prompt directly in Save Text File, set `naming_mode = Sequential`, choos
 
 ## Notes
 
+- Source images above 100 million pixels or 32,768 pixels on either side are rejected before full decoding; Pillow may impose additional limits.
+- The loader warns when retained tensors reach 2 GiB. Resizing does not eliminate original tensor memory.
+- Interrupt is checked between items; completed exports remain saved.
+- Module-generated previews older than seven days may be removed during preview creation.
+- PNG Workflow metadata may contain private prompts and local paths; disable `embed_workflow` before public sharing if needed.
+- Captions Only warns about ambiguous existing image stems.
+- If rollback fails, recovery backups are retained where possible and their paths are logged.
 - The loader materializes the complete selected list in RAM (including original images and masks). Use `image_load_cap` and `start_index` for large datasets.
 - Resizing images for inference does not eliminate the memory required by `ORIGINAL_IMAGE` and `ORIGINAL_MASK`. For large or high-resolution datasets, process smaller ranges using `image_load_cap` and `start_index`.
 - `Original` preserves loader dimensions, but a downstream VAE or image-processing node may change them.
@@ -271,6 +426,8 @@ Enter a prompt directly in Save Text File, set `naming_mode = Sequential`, choos
 
 ## Sources
 
+- [PyTorch — Tensor operations and functional image filtering](https://docs.pytorch.org/docs/stable/nn.functional.html)
+- [PyTorch — Random number generation](https://docs.pytorch.org/docs/stable/generated/torch.Generator.html)
 - [ComfyUI — Data Lists and List Processing](https://docs.comfy.org/custom-nodes/backend/lists)
 - [ComfyUI — Custom Node Properties](https://docs.comfy.org/custom-nodes/backend/server_overview)
 - [ComfyUI-Inspire-Pack](https://github.com/ltdrdata/ComfyUI-Inspire-Pack) — inspiration for mixed-resolution list loading.

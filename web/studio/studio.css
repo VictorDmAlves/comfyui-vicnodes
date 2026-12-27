@@ -465,3 +465,48 @@ html.vs-hide-studio-toolbar .vs-native-studio-toolbar {display:none!important}
 
 /* Legacy clipboard selection must remain inside the active modal. */
 #vicnodes-studio .vs-copy-buffer,.vs-dialog .vs-copy-buffer,.vs-library .vs-copy-buffer{position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;}
+
+/* v1.3.2: compact native execution queue; scoped to the Studio top layer. */
+#vicnodes-studio .vs-run-footer .vs-footer-info{flex:1 1 0;min-width:0}
+#vicnodes-studio .vs-run-tools{justify-content:flex-end;flex:0 1 auto}
+#vicnodes-studio .vs-queue-toolbar{display:flex;align-items:center;gap:6px;flex:none}
+#vicnodes-studio .vs-run-footer .vs-queue-toggle{height:32px;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;box-sizing:border-box;font-variant-numeric:tabular-nums;min-width:91px;padding:0 9px}
+#vicnodes-studio .vs-queue-toggle[aria-expanded=true]{border-color:var(--vs-accent);background:var(--vs-c-1b2424,#1b2424)}
+#vicnodes-studio .vs-queue-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--vs-muted)}
+#vicnodes-studio .vs-queue-toggle[data-tone=running] .vs-queue-dot{background:#69c6a8}
+#vicnodes-studio .vs-queue-toggle[data-tone=queued] .vs-queue-dot{background:#d4b276}
+#vicnodes-studio .vs-queue-toggle[data-tone=unknown] .vs-queue-dot{background:#dc9292}
+#vicnodes-studio .vs-queue-toggle svg{display:block;flex:none}
+#vicnodes-studio .vs-queue-panel{position:fixed;z-index:110;width:min(360px,calc(100vw - 16px));max-height:min(520px,70dvh);display:flex;flex-direction:column;box-sizing:border-box;padding:14px;gap:10px;background:var(--vs-panel);border:1px solid var(--vs-line);border-radius:12px;box-shadow:0 12px 46px #0008;overflow:hidden;color:var(--vs-text)}
+#vicnodes-studio .vs-queue-panel[hidden]{display:none}
+#vicnodes-studio .vs-queue-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
+#vicnodes-studio .vs-queue-head h2{font-size:15px;font-weight:650;margin:0}
+#vicnodes-studio .vs-queue-close,#vicnodes-studio .vs-queue-cancel{width:28px;height:28px;padding:0;flex:none;display:grid;place-items:center;border-radius:6px}
+#vicnodes-studio .vs-queue-summary,#vicnodes-studio .vs-queue-notice,#vicnodes-studio .vs-queue-feedback,#vicnodes-studio .vs-queue-empty{color:var(--vs-muted);font-size:12px;margin:0;overflow-wrap:anywhere}
+#vicnodes-studio .vs-queue-notice{padding:7px 9px;background:var(--vs-raised);border-radius:6px}
+#vicnodes-studio .vs-queue-notice[hidden],#vicnodes-studio .vs-queue-feedback[hidden]{display:none}
+#vicnodes-studio .vs-queue-list{overflow:auto;overscroll-behavior:contain;min-height:0;display:flex;flex-direction:column;gap:7px;padding:1px 2px 2px 0;flex:1 1 auto}
+#vicnodes-studio .vs-queue-group{font-size:10px;text-transform:uppercase;letter-spacing:.07em;font-weight:650;color:var(--vs-muted);margin:3px 0 0}
+#vicnodes-studio .vs-queue-row{background:var(--vs-raised);border:1px solid var(--vs-line);border-radius:8px;padding:9px;display:flex;gap:8px;align-items:center;flex:none;min-width:0}
+#vicnodes-studio .vs-queue-row[data-phase=running]{border-color:var(--vs-accent);background:var(--vs-c-1b2424,#1b2424)}
+#vicnodes-studio .vs-queue-row[data-phase=running] .vs-queue-cancel{background:#773b3e;border-color:#935052;color:#fff}
+#vicnodes-studio .vs-queue-cancel:not(:disabled):hover{background:#9f4147;border-color:#b85c61;color:#fff}
+#vicnodes-studio .vs-queue-row-body{min-width:0;flex:1;display:grid;gap:4px}
+#vicnodes-studio .vs-queue-row-title{display:flex;align-items:center;gap:8px;min-width:0}
+#vicnodes-studio .vs-queue-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#vicnodes-studio .vs-queue-job-id{font-size:10px;color:var(--vs-muted);font-variant-numeric:tabular-nums;flex:none}
+#vicnodes-studio .vs-queue-detail{font-size:11px;color:var(--vs-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vicnodes-studio .vs-queue-progress-row{display:flex;align-items:center;gap:8px;min-width:0}
+#vicnodes-studio .vs-queue-progress{display:block;flex:1;min-width:0;height:5px;accent-color:var(--vs-accent);border:0;border-radius:6px;overflow:hidden;appearance:none;background:var(--vs-bg)}
+#vicnodes-studio .vs-queue-progress::-webkit-progress-bar{background:var(--vs-bg)}
+#vicnodes-studio .vs-queue-progress::-webkit-progress-value{background:var(--vs-accent)}
+#vicnodes-studio .vs-queue-progress::-moz-progress-bar{background:var(--vs-accent)}
+#vicnodes-studio .vs-queue-percent{font-size:10px;color:var(--vs-accent);font-variant-numeric:tabular-nums}
+#vicnodes-studio .vs-queue-feedback[data-tone=error]{color:#efaaaa}
+#vicnodes-studio .vs-queue-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--vs-line);padding-top:9px;flex:none;flex-wrap:wrap}
+#vicnodes-studio .vs-queue-foot .vs-button{padding:6px 10px;font-size:12px}
+#vicnodes-studio .vs-queue-danger:not(:disabled){color:#efaaaa}
+#vicnodes-studio .vs-queue-confirm{width:100%;display:grid;gap:8px}
+#vicnodes-studio .vs-queue-confirm p{font-size:12px;margin:0;color:var(--vs-text)}
+#vicnodes-studio .vs-queue-confirm-actions{display:flex;gap:7px;justify-content:flex-end}
+#vicnodes-studio .vs-queue-confirm-actions .vs-queue-danger{background:#773b3e;border-color:#935052;color:#fff}

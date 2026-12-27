@@ -14,6 +14,13 @@ A single ComfyUI sampler node that combines native sampling with two experimenta
 
 ## Latest release
 
+### 1.2.2
+- Unlocked all native ComfyUI samplers and schedulers, replacing the previously restricted selection.
+- Added dynamic sampler and scheduler lists using ComfyUI's native KSampler registry.
+- Improved sigma schedule compatibility with samplers that require special penultimate sigma handling.
+- Preserved all existing presets, experimental sigma modes, external inputs, and generation settings.
+- Expanded regression tests to validate native sampler compatibility and schedule behavior.
+
 ### 1.2.1
 - Fixed backward compatibility with older Workflows by restoring legacy widget layouts and preserving saved settings.
 - Improved external SAMPLER and SIGMAS handling by skipping validation of overridden internal parameters.

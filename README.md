@@ -6,7 +6,7 @@
 
 ![VicNodes Workflow](./images/main.png)
 Currently, this package is ~195MB in size and is loading with 0.1 to 0.2 seconds at my end.
-<br>🟡 = Currently Updated | 🟢 = New Node/Feature
+<br>🟡 = Currently updated | 🟢 = Currently new
 
 </div>
 
@@ -27,7 +27,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Hybrid Sampler](./modules/hybrid_sampler) (v1.0.1).
 - [Keyword Wildcard Processor](./modules/keyword_wildcard_processor) (v1.0.1).
 - [Load Multi Image](./modules/load_multi_image) (v1.2.1).
-- [MOSS Smart Sampler](./modules/moss_smart_sampler) (v1.2.1).
+- [MOSS Smart Sampler](./modules/moss_smart_sampler) (v1.2.2). 🟡
 - [Ollama Bridge](./modules/ollama_bridge) (v1.0.6).
 - [Persistent Save Image](./modules/persistent_save_image) (v1.1.3).
 - [Spatial LoRA](./modules/spatial_lora) (v0.7.1).
@@ -44,21 +44,22 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Video Tools](./modules/video_tools) (v1.0.1).
 - [Node Follow Path](./modules/node_follow_path) (v1.0.1).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
-- [Image and Text Tools](./modules/image_text_tools) (v1.0.1).
+- [Image and Text Tools](./modules/image_text_tools) (v1.1.0). 🟢
 - [Execution Flow](./modules/execution_flow) (v1.2.1).
 - [Smart Reroute](./modules/smart_reroute) (v1.0.2).
 - [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0.1).
 - [Unified Sampler Selector](./modules/unified_sampler_selector) (v1.0.1).
 - [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0.2).
 - [Ideogram 4.6 Spatial Prompt](./modules/ideogram46_spatial_prompt) (v1.0.1).
-- [VicNodes Studio](./modules/studio) (v1.3.0). 🟡
+- [VicNodes Studio](./modules/studio) (v1.3.2). 🟡
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.3.3
-- Two major updates for the VicNodes Studio.
+### 1.3.5
+- Updated the VicNodes Studio and MOSS Smart Sampler.
+- Added a new node to the Image and Text Tools.
 
 ## Installation
 

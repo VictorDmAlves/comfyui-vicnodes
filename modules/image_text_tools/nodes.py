@@ -8,6 +8,7 @@ from . import file_utils as f
 from . import image_utils as im
 from .any_switch import AnySwitch
 from .display_any import DisplayAny
+from .smart_photo_finish import SmartPhotoFinish
 
 CATEGORY = 'VicNodes/Image and Text Tools'
 LOG = logging.getLogger('VicNodes.ImageTextTools')
@@ -354,5 +355,6 @@ NODE_CLASS_MAPPINGS = {
     'VIC_ImageTextTools_SaveImageDataset': SaveImageDataset,
     'VIC_ImageTextTools_AnySwitch': AnySwitch,
     'VIC_ImageTextTools_DisplayAny': DisplayAny,
+    'VIC_ImageTextTools_SmartPhotoFinish': SmartPhotoFinish,
 }
-NODE_DISPLAY_NAME_MAPPINGS = dict(zip(NODE_CLASS_MAPPINGS, ['Load Images From Directory', 'Save Images', 'Save Text File', 'Save Image Dataset', 'Any Switch', 'Display Any']))
+NODE_DISPLAY_NAME_MAPPINGS = dict(zip(NODE_CLASS_MAPPINGS, ['Load Images From Directory', 'Save Images', 'Save Text File', 'Save Image Dataset', 'Any Switch', 'Display Any', 'Smart Photo Finish']))
