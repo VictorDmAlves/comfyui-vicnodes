@@ -8,7 +8,7 @@
 
 </div>
 
-Image and Text Tools provides six complementary nodes for loading and resizing images, exporting images and text, preparing captioned datasets, and inspecting or switching data in ComfyUI. Mixed-resolution image lists are supported without forcing all images into a single batch.
+Image and Text Tools provides seven complementary nodes for loading and resizing images, exporting images and text, preparing captioned datasets, photographic blur and noise with resolution-aware control, and inspecting or switching data in ComfyUI. Mixed-resolution image lists are supported without forcing all images into a single batch.
 
 ## Latest release
 

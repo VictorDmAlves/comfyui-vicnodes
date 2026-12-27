@@ -92,8 +92,8 @@ External SIGMAS are expected to form a valid, non-increasing schedule. This inpu
 | `preset` | Selects preset Steps/CFG or Custom values. |
 | `steps` | Number of sampling steps for internally generated SIGMAS. |
 | `cfg` | Guidance strength; remains active with an external sampler or SIGMAS. |
-| `sampler_name` | Internal choice: `euler`, `er_sde`, or `sa_solver`. |
-| `scheduler` | Internal native sigma scheduler: `simple`, `sgm_uniform`, or `beta`. |
+| `sampler_name` | Internal native sampler. |
+| `scheduler` | Internal native sigma scheduler. |
 | `denoise` | `1.0` uses the full internal schedule; lower values use a partial schedule; `0.0` returns the input latent unchanged **when no external SIGMAS are connected**. |
 | `mode` | `Native Reference`, `Stage Weighted`, or `Smooth Warp`. |
 | `sigma_strength` | From `0.0` (native) to `1.0` (full experimental curve); ignored in Native Reference mode. |
