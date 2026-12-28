@@ -44,7 +44,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Video Tools](./modules/video_tools) (v1.0.1).
 - [Node Follow Path](./modules/node_follow_path) (v1.0.1).
 - [Workflow Capture](./modules/workflow_capture) (v0.2.0).
-- [Image and Text Tools](./modules/image_text_tools) (v1.1.0).
+- [Image and Text Tools](./modules/image_text_tools) (v1.2.0). 🟢
 - [Execution Flow](./modules/execution_flow) (v1.2.1).
 - [Smart Reroute](./modules/smart_reroute) (v1.0.2).
 - [Z-Image Smart Sampler](./modules/zimage_smart_sampler) (v1.0.1).
@@ -52,14 +52,14 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0.2).
 - [Ideogram 4.6 Spatial Prompt](./modules/ideogram46_spatial_prompt) (v1.0.1).
 - [VicNodes Studio](./modules/studio) (v1.3.2).
-- [Workflow Recreator](./modules/workflow_recreator) (v1.1.0). 🟢
+- [Workflow Recreator](./modules/workflow_recreator) (v1.1.0).
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.3.7
-- Added the Workflow Recreator module.
+### 1.3.8
+- Add new node to the Image and Text Tools module.
 
 ## Installation
 
