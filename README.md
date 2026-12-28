@@ -52,13 +52,14 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Ideogram 4.6 Smart Sampler](./modules/ideogram46_smart_sampler) (v1.0.2).
 - [Ideogram 4.6 Spatial Prompt](./modules/ideogram46_spatial_prompt) (v1.0.1).
 - [VicNodes Studio](./modules/studio) (v1.3.2).
+- [Workflow Recreator](./modules/workflow_recreator) (v1.1.0). 🟢
 
 Nodes with versions below 1.0 are experimental or are still in a state of development.
 
 ## Latest release
 
-### 1.3.6
-- Updated README and main images.
+### 1.3.7
+- Added the Workflow Recreator module.
 
 ## Installation
 
