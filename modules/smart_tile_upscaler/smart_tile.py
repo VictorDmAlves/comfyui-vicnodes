@@ -140,10 +140,11 @@ def _validate_tile_info(info: dict, tile_count: int) -> None:
 
 
 def _estimate_reassemble_bytes(info: dict, output_scale: float,
-                               restore_original: bool) -> int:
+                               restore_original: bool, channels: int | None = None) -> int:
     """Estimate extra accumulators, tiles, full outputs and final batch copy."""
     width, height = info["canvas_width"], info["canvas_height"]
-    count, channels = info["image_count"], info["channels"]
+    count = info["image_count"]
+    channels = info["channels"] if channels is None else channels
     canvas_pixels = width * height
     resized_pixels = (info["original_width"] * info["original_height"]
                       if restore_original else canvas_pixels)
@@ -390,6 +391,8 @@ class VicSmartTilePrepare:
             "image_count": image.shape[0], "channels": image.shape[3],
             "rows": rows, "cols": cols, "overlap_x": ox, "overlap_y": oy,
             "layout_mode": layout_mode, "regions": regions,
+            # Additive field; older Reassemble implementations ignore it.
+            "tile_scale": float(tile_scale),
         }
         _LOG.info("Smart Tile Prepare: %d images, %dx%d -> %dx%d, %d tiles (%dx%d), overlap %d/%d",
                   image.shape[0], original_w, original_h, w, h, len(tiles), rows, cols, ox, oy)
@@ -451,25 +454,37 @@ class VicSmartTileReassemble:
         outputs = []
         canvas_h = int(info["canvas_height"])
         canvas_w = int(info["canvas_width"])
-        channels = int(info["channels"])
         count = int(info["image_count"])
-        # Validate at least one processed tile and its expected channels before
-        # allocating any reconstruction canvas.
-        _validate_image(tiles[0], "processed tile")
-        if tiles[0].shape[0] != 1:
-            raise ValueError(f"Smart Tile Reassemble: tile #0 contains {tiles[0].shape[0]} frames. "
-                             "SeedVR2 must return a single image for each input tile.")
-        if tiles[0].shape[-1] != channels:
-            raise ValueError("Smart Tile Reassemble: tiles have inconsistent channel counts (RGB/RGBA).")
-        _check_memory_budget(_estimate_reassemble_bytes(info, scale, restore),
+        # Metadata describes the source, not the processor's output. A processor
+        # may add or remove alpha (including an explicitly connected alpha mask).
+        # Validate every output before allocating and choose one channel format
+        # for the entire batch, including images with different output formats.
+        channel_counts = set()
+        for index, tile in enumerate(tiles):
+            _validate_image(tile, f"processed tile #{index}")
+            if tile.shape[0] != 1:
+                raise ValueError(f"Smart Tile Reassemble: tile #{index} contains {tile.shape[0]} frames. "
+                                 "SeedVR2 must return a single image for each input tile.")
+            channel_counts.add(tile.shape[-1])
+        channels = max(channel_counts)
+        if len(channel_counts) > 1:
+            _LOG.warning("Smart Tile Reassemble: mixed RGB/RGBA outputs; RGB tiles will receive an "
+                         "opaque alpha channel. Transparency discarded by an upstream processor "
+                         "cannot be recovered.")
+        elif info["channels"] == 4 and channels == 3:
+            _LOG.warning("Smart Tile Reassemble: the processor returned RGB tiles from an RGBA "
+                         "source; original transparency is no longer available.")
+        elif info["channels"] != channels:
+            _LOG.info("Smart Tile Reassemble: source channels %d, processed channels %d; "
+                      "preserving the processed format.", info["channels"], channels)
+        _check_memory_budget(_estimate_reassemble_bytes(info, scale, restore, channels),
                              tiles[0].device, "Reassemble")
         for source_index in range(count):
             selected = [(i, r) for i, r in enumerate(regions) if r["source_index"] == source_index]
             if not selected:
                 raise ValueError(f"Smart Tile Reassemble: no tiles for source image {source_index}.")
             first_tile = tiles[selected[0][0]]
-            _validate_image(first_tile, "processed tile")
-            device, dtype = first_tile.device, first_tile.dtype
+            device = first_tile.device
             # Accumulate in float32 for stable GPU/CPU weights even with half precision.
             accum = torch.zeros((canvas_h, canvas_w, channels), dtype=torch.float32, device=device)
             weight_total = torch.zeros((canvas_h, canvas_w, 1), dtype=torch.float32, device=device)
@@ -478,12 +493,6 @@ class VicSmartTileReassemble:
                 composed = accum
             for index, region in selected:
                 tile = tiles[index]
-                _validate_image(tile, f"processed tile #{index}")
-                if tile.shape[0] != 1:
-                    raise ValueError(f"Smart Tile Reassemble: tile #{index} contains {tile.shape[0]} frames. "
-                                     "SeedVR2 must return a single image for each input tile.")
-                if tile.shape[-1] != channels:
-                    raise ValueError("Smart Tile Reassemble: tiles have inconsistent channel counts (RGB/RGBA).")
                 if tile.device != device:
                     tile = tile.to(device)
                 x0,y0,x1,y1 = (int(region[k]) for k in ("x0","y0","x1","y1"))
@@ -491,6 +500,9 @@ class VicSmartTileReassemble:
                 if min(wanted_w,wanted_h) < 1 or x0 < 0 or y0 < 0 or x1 > canvas_w or y1 > canvas_h:
                     raise ValueError("Smart Tile Reassemble: corrupt tile geometry.")
                 tile = _resize(tile, wanted_w, wanted_h, method)[0].to(torch.float32).clamp(0,1)
+                if channels == 4 and tile.shape[-1] == 3:
+                    # Append opaque alpha after resizing; never replace existing alpha.
+                    tile = torch.cat((tile, torch.ones_like(tile[..., :1])), dim=-1)
 
                 if match == "overlap mean" and match_strength > 0:
                     prior = weight_total[y0:y1,x0:x1,0]

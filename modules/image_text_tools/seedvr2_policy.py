@@ -15,10 +15,8 @@ SCENE_RANGES = {
     "Architecture": (1.50, 2.00),
     "General / Other": (1.15, 1.40),
 }
-PRESETS = {"Fidelity": 0.15, "Balanced": 0.55, "Detail Enhancement": 0.95,
-           "Soft Restoration": 0.25, "Custom": 0.0}
+PRESETS = {"Fidelity": 0.15, "Balanced": 0.55, "Detail Enhancement": 0.95, "Custom": 0.0}
 RESOLUTION_MODES = ("Adaptive Scale", "Target Short Edge", "Target Long Edge")
-COLOR_OPTIONS = ("lab", "wavelet", "wavelet_adaptive", "hsv", "adain", "none")
 NATIVE_COLOR_OPTIONS = ("lab", "wavelet", "adain", "none")
 VAE_PROFILES = {
     "Low VRAM": (True, 256, 64),
@@ -42,16 +40,12 @@ class Decision:
 
 @dataclass(frozen=True)
 class Plan:
-    resolution: int
     max_resolution: int
     width: int
     height: int
     scale: float
     requested: float
-    input_noise: float
-    latent_noise: float
     color: str
-    native_color: str
     tiles: tuple
     warnings: tuple
     decisions: tuple
@@ -161,7 +155,7 @@ def _even_ceil(value):
 
 def _estimated_size(w,h,s):
     # Native Resize Image/Mask rounds to a pixel, then SeedVR2 postprocessing
-    # rounds down to even. The custom backend may round differently by ~1-2 px.
+    # rounds down to even. Preserve the validated conservative scale alignment.
     scale = s/min(w,h)
     return (_even_floor(round(w*scale)),_even_floor(round(h*scale)))
 
@@ -169,9 +163,9 @@ def _estimated_size(w,h,s):
 def plan(frames, *, preset, scene_type, resolution_mode, target_resolution,
          min_upscale_factor, max_upscale_factor, max_resolution_limit,
          protect_small_faces, vae_profile, custom_upscale_factor,
-         custom_input_noise_scale, custom_latent_noise_scale, custom_color_correction,
+         custom_color_correction,
          encode_tiled, encode_tile_size, encode_tile_overlap,
-         decode_tiled, decode_tile_size, decode_tile_overlap, batch_size):
+         decode_tiled, decode_tile_size, decode_tile_overlap):
     if not frames:
         raise ValueError("SeedVR2 Adaptive Settings: empty batch.")
     preset = _choice(preset,PRESETS,"preset")
@@ -183,7 +177,6 @@ def plan(frames, *, preset, scene_type, resolution_mode, target_resolution,
     high = _number(max_upscale_factor,"max_upscale_factor",1,4)
     target = _int(target_resolution,"target_resolution",16,MAX_RESOLUTION)
     requested_limit = _int(max_resolution_limit,"max_resolution_limit",0,MAX_RESOLUTION)
-    batch_size = _int(batch_size,"batch_size",1,16384,4)
     if low > high:
         raise ValueError("SeedVR2 Adaptive Settings: min_upscale_factor exceeds max_upscale_factor.")
     w,h = frames[0].width,frames[0].height
@@ -247,28 +240,10 @@ def plan(frames, *, preset, scene_type, resolution_mode, target_resolution,
         warnings.append("Even-pixel alignment puts the actual scale below the preferred minimum.")
     if min(w,h) < 16:
         warnings.append("SeedVR2 shortest-edge minimum is 16 pixels; estimate is especially uncertain.")
-    if is_custom:
-        ni = _number(custom_input_noise_scale,"custom_input_noise_scale",0,1)
-        nl = _number(custom_latent_noise_scale,"custom_latent_noise_scale",0,1)
-        color = _choice(custom_color_correction,COLOR_OPTIONS,"custom_color_correction")
-    else:
-        ni = nl = 0.0
-        color = "wavelet" if preset == "Detail Enhancement" else "lab"
-        # Do not add noise just because an image is noisy. Only test tiny input
-        # noise on clean, highly edged images, never on high-risk faces.
-        if preset == "Soft Restoration" and all(
-            f.metrics.sharpness is not None and f.metrics.sharpness >= 0.65 and
-            f.metrics.detail is not None and f.metrics.detail >= 0.45 and
-            f.metrics.noise is not None and f.metrics.noise <= 0.012 and
-            (d.risk == "Low" or (not f.faces and f.face_scan_complete and
-                scene_type in ("Landscape","Architecture"))) for f,d in zip(frames,decisions)):
-            ni,nl = 0.010,0.005
-            warnings.append("Experimental minimal noise for clean, high-detail input; benefit not guaranteed.")
-    native_color = color if color in NATIVE_COLOR_OPTIONS else "lab"
-    if native_color != color:
-        warnings.append(f"Native color correction does not offer {color}; separate native output recommends lab.")
-    if (ni or nl):
-        warnings.append("Native SeedVR2 has no matching noise-scale widgets; those outputs apply only to the custom upscaler.")
+    # The native SeedVR2 pipeline has a single color correction parameter.
+    # Sampling stays on the native one-step baseline; no synthetic noise controls.
+    color = (_choice(custom_color_correction, NATIVE_COLOR_OPTIONS, "custom_color_correction")
+             if is_custom else "wavelet" if preset == "Detail Enhancement" else "lab")
     if vae_profile == "Custom":
         enc = _bool(encode_tiled,"encode_tiled")
         dec = _bool(decode_tiled,"decode_tiled")
@@ -286,7 +261,4 @@ def plan(frames, *, preset, scene_type, resolution_mode, target_resolution,
         tiles = (enabled,tile,overlap,enabled,tile,overlap)
     if len(frames)>1:
         warnings.append("Shared batch settings use the most conservative recommendation across all frames; not temporal scene analysis.")
-    if batch_size != 1:
-        warnings.append("Non-1 SeedVR2 batch_size is intended for temporal frame processing; do not group unrelated still images as video.")
-    return Plan(resolution,ceiling,width,height,scale,requested,ni,nl,color,native_color,
-                tiles,tuple(warnings),decisions)
+    return Plan(ceiling,width,height,scale,requested,color,tiles,tuple(warnings),decisions)

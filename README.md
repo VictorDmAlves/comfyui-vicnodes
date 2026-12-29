@@ -39,7 +39,7 @@ This are the nodes created and compiled into this collection so far; to understa
 - [Style String Injector](./modules/style_string_injector) (v1.3.1).
 - [Latent Size Picker](./modules/latent_size_picker) (v1.0.3).
 - [VAE Encode Resize](./modules/vae_encode_resize) (v1.0.1).
-- [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0.1).
+- [Smart Tile Upscaler](./modules/smart_tile_upscaler) (v1.0.1). 🟡
 - [Fast Groups Control](./modules/fast_groups_control) (v1.0.2).
 - [Video Tools](./modules/video_tools) (v1.0.1).
 - [Node Follow Path](./modules/node_follow_path) (v1.0.1).
@@ -58,8 +58,9 @@ Nodes with versions below 1.0 are experimental or are still in a state of develo
 
 ## Latest release
 
-### 1.3.8
-- Add new node to the Image and Text Tools module.
+### 1.3.9
+- Added a new node to the Image and Text Tools module.
+- Updated the Smart Tile Upscaler module.
 
 ## Installation
 

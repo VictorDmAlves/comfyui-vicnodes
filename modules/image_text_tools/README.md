@@ -6,7 +6,7 @@
 
 </div>
 
-Eight independent nodes for everyday image processing, dataset preparation, photographic finishing, and Workflow utilities. Use only the nodes you need, or combine them in a single Workflow.
+Nine independent nodes for everyday image processing, dataset preparation, photographic finishing, and Workflow utilities. Use only the nodes you need, or combine them in a single Workflow.
 
 ## Nodes at a glance
 
@@ -19,7 +19,8 @@ Eight independent nodes for everyday image processing, dataset preparation, phot
 | Utility | [Any Switch](#any-switch) | Select the first available input from alternative branches. |
 | Utility | [Display Any](#display-any) | Inspect connected data as readable text. |
 | Finishing | [Smart Photo Finish](#smart-photo-finish) | Add photographic softness, sensor noise, or film grain. |
-| Upscaling | [SeedVR2 Adaptive Settings](#seedvr2-adaptive-settings) | Recommend image-aware settings for SeedVR2. |
+| Upscaling | [SeedVR2 Adaptive Settings](#seedvr2-adaptive-settings) | Recommend image-aware settings for native ComfyUI SeedVR2. |
+| Upscaling | [SeedVR2 Native Upscaler](#seedvr2-native-upscaler) | Run the native ComfyUI SeedVR2 still-image Workflow in one compact node. |
 
 **Useful references:** [Shared export settings](#shared-export-settings) · [Directory permissions](#directory-permissions) · [Requirements](#requirements) · [Latest release](#latest-release) · [Sources](#sources)
 
@@ -28,7 +29,7 @@ Eight independent nodes for everyday image processing, dataset preparation, phot
 - Add the desired node to your Workflow and connect its inputs and outputs.
 - For external folders, configure [directory permissions](#directory-permissions) first. The standard ComfyUI input/output directories are already allowed by default.
 - The loader and compatible processing/export nodes support mixed-resolution image lists, without forcing them into a single image batch.
-- No SeedVR2 installation is needed to load this module. See the [SeedVR2 node guide](#seedvr2-adaptive-settings) for its optional integrations.
+- Both SeedVR2 nodes are designed for ComfyUI's native SeedVR2 pipeline. The [Adaptive Settings](#seedvr2-adaptive-settings) analyzer runs independently on CPU; the [Native Upscaler](#seedvr2-native-upscaler) requires a ComfyUI version with native SeedVR2 support and the matching model files. No external SeedVR2 plugin is required.
 
 ---
 
@@ -435,20 +436,20 @@ Processing uses overlapping tiles for blur and globally aligned grain to avoid v
 
 ![SeedVR2 Adaptive Settings](./images/seedvr2_adaptive_settings.png)
 
-Analyze the image and recommend SeedVR2 upscale, noise, color correction, and VAE settings. The node does not upscale or modify the image or load SeedVR2 models. Image analysis runs on CPU.
+Analyze an image and recommend upscale, color correction, and VAE settings for **native ComfyUI SeedVR2**. Pair it with SeedVR2 Native Upscaler for a compact adaptive Workflow, or use the individual native nodes. The analyzer runs on CPU and does not upscale, modify the image, or load SeedVR2 models.
 
 ### Quick start
 
 1. Connect the decoded image to `image`.
 2. Select `Fidelity`, `Scene Type = Auto`, and `Adaptive Scale` as a starting point.
 3. Keep `protect_small_faces` enabled and `vae_profile = Balanced`.
-4. Connect the recommended settings to SeedVR2 and run the Workflow.
+4. Connect the IMAGE, upscale_factor, max_resolution and color_correction outputs to SeedVR2 Native Upscaler (Multiplier mode). Select the same VAE profile on both nodes and run the Workflow.
 5. Review the analysis panel to see the selected factor, output resolution, scene, facial risk, settings, and decision.
 
 **Typical placement:**
 
 ```text
-Second Sampler → VAE Decode → SeedVR2 Adaptive Settings → SeedVR2 → Save Image
+Second Sampler → VAE Decode → SeedVR2 Adaptive Settings → SeedVR2 Native Upscaler → Save Image
 ```
 
 A Second Sampler is optional. The node also accepts images from loaders or other processing branches. When combining both finishing nodes, place Smart Photo Finish after SeedVR2 for final photographic texture.
@@ -470,31 +471,27 @@ A Second Sampler is optional. The node also accepts images from loaders or other
 
 | Preset | Behavior |
 |---|---|
-| Fidelity | Conservative amplification, zero added noise, and LAB correction. |
-| Balanced | Moderate image-aware amplification, zero added noise, and LAB correction. |
-| Detail Enhancement | Higher amplification within the limits, zero added noise, and wavelet correction. |
-| Soft Restoration | Experimental restoration; may recommend minimal noise under specific conditions. |
-| Custom | Manual scale/target, noise, and color settings; analysis and risk warnings remain available. |
+| Fidelity | Conservative amplification and LAB correction. |
+| Balanced | Moderate image-aware amplification and LAB correction. |
+| Detail Enhancement | Higher amplification within the limits and wavelet correction. |
+| Custom | Manual scale/target and native color correction; analysis and risk warnings remain available. |
 
 ### Connecting SeedVR2
 
-**Custom SeedVR2 Video Upscaler — primary integration**
+**Recommended: SeedVR2 Native Upscaler**
 
-| Adaptive Settings outputs | Destination |
+| Adaptive Settings output | Native Upscaler input |
 |---|---|
-| `IMAGE` | SeedVR2 Video Upscaler image input |
-| `resolution`, `max_resolution` | SeedVR2 Video Upscaler resolution controls |
-| `input_noise_scale`, `latent_noise_scale`, `color_correction`, `batch_size` | Matching Video Upscaler inputs |
-| `encode_*`, `decode_*` | Matching inputs of SeedVR2 (Down)Load VAE Model |
-| `analysis` | Display Any (optional) |
+| `IMAGE` | image |
+| `upscale_factor` | upscale_factor (Multiplier mode) |
+| `max_resolution` | max_resolution |
+| `color_correction` | color_correction |
 
-Convert destination widgets to inputs when necessary. See the expandable connection reference below for every output and type.
+These four links are sufficient with matching VAE profiles. For independent adaptive VAE settings, select Custom on Native Upscaler and connect the six `encode_*` / `decode_*` outputs. The `analysis` output is optional and can be connected to Display Any.
 
-**Native ComfyUI SeedVR2 — initial integration**
+Convert destination widgets to inputs where necessary. See [SeedVR2 Native Upscaler](#seedvr2-native-upscaler) for its manual controls and sampler baseline. For external Smart Tile Workflows, analyze the complete image before Prepare and connect the global multiplier to Prepare instead; follow the [Smart Tile Workflow](#smart-tile-workflow) below.
 
-Keep the official native Workflow. Connect `upscale_factor` to the resize multiplier and `native_color_correction` to Post-Process SeedVR2 Output. Keep the official KSampler baseline of 1 step, CFG 1.0, Euler, Simple, and denoise 1.00. The native Workflow does not expose equivalent noise-scale widgets; do not connect the noise outputs to KSampler denoise.
-
-Native VAE tiling must be selected manually. Full wiring instructions and differences are in the expandable reference below.
+If you prefer to use the individual native ComfyUI nodes, wire the multiplier, color correction and tiled VAE settings as described in the expandable reference below.
 
 ### Optional face detection
 
@@ -504,7 +501,7 @@ No models or packages are downloaded automatically. Face detection locates faces
 
 ### Recommended settings and practical guidelines
 
-These recommendations are based on experimental image comparisons using the custom SeedVR2 Video Upscaler. They are starting points, not fixed rules or a guarantee of visual quality.
+These recommendations preserve the scale and face-protection policy established in earlier image comparisons. Those experiments used the custom SeedVR2 implementation. The native-only Workflow and its Smart Tile integration have since been tested in ComfyUI, but the earlier visual comparisons are not evidence of identical native output. Treat the ranges as starting points, not fixed rules or a guarantee of quality.
 
 #### Which preset should I use?
 
@@ -546,19 +543,18 @@ Lower scale reduces the amount of requested reconstruction, but does not guarant
 - Use higher amplification for well-defined textures and non-portrait subjects when the image and hardware allow it.
 - Higher output resolution is not necessarily better visual quality.
 
-#### Noise and color correction
+#### Color correction and sampling
 
 | Setting | Recommended starting point |
 |---|---|
-| `input_noise_scale` | 0.000 |
-| `latent_noise_scale` | 0.000 |
-| `color_correction = lab` | General use and fidelity-oriented Workflows |
-| `color_correction = wavelet` | Detail Enhancement |
-| `color_correction = none` | Optional baseline for color comparisons |
+| `lab` | General use, Fidelity and Balanced |
+| `wavelet` | Detail Enhancement |
+| `adain` | Optional manual comparison |
+| `none` | Optional baseline without color correction |
 
-For images already refined by a Second Sampler, start with zero added noise. Soft Restoration may recommend `0.010` input noise and `0.005` latent noise under specific conditions, but initial portrait comparisons did not establish a clear visual advantage over zero noise. Treat these values as experimental, not mandatory.
+Keep color correction consistent when comparing other parameters. No method is universally superior. With the Custom preset, choose one of the four native methods.
 
-Keep color correction consistent when comparing other parameters, since it may affect the final appearance. No method is universally superior. A connected output supplies its value to the destination widget; to isolate noise in an experiment, disconnect both noise outputs and set the custom upscaler's noise inputs directly to zero.
+Keep the native sampling baseline: **1 step, CFG 1.0, Euler, Simple, denoise 1.00**. Image noise is still measured as part of the analysis and influences scale recommendations; the analyzer does not add noise or expose noise-scale controls.
 
 #### VAE profiles
 
@@ -570,7 +566,7 @@ Keep color correction consistent when comparing other parameters, since it may a
 | No Tiling | — | — | Untiled encode/decode when memory allows |
 | Custom | Manual | Manual | Hardware-specific settings |
 
-Tile size and overlap are primarily memory and processing decisions. Larger tiles are not a guarantee of better facial details. Keep `batch_size = 1` for independent still images; temporal processing requires explicitly chosen settings.
+Tile size and overlap are primarily memory and processing decisions. Larger tiles are not a guarantee of better facial details. For independent still images, connect one image per Native Upscaler execution or use a ComfyUI IMAGE list.
 
 #### How to compare results
 
@@ -585,7 +581,7 @@ If unwanted borders appear, inspect intermediate images before SeedVR2. In one t
 <details>
 <summary><strong>What we observed in practical tests</strong></summary>
 
-These comparisons used the custom SeedVR2 Video Upscaler with a fixed SeedVR2 seed. They illustrate the policy's behavior, not a calibrated quality benchmark.
+These earlier comparisons used the custom SeedVR2 Video Upscaler with a fixed seed. The surviving presets preserve the same scale and face-protection policy, but the visual results are historical observations, not evidence of identical native output.
 
 **Long Shot — small faces**
 
@@ -608,15 +604,15 @@ A 1248 × 1600 input (2.00 MP) was enlarged to 2486 × 3186 (7.92 MP), approxima
 
 The mountain scene produced encouraging conservative results in Auto. A follow-up run selected Extreme Long Shot manually instead of Landscape, so the 1.50–2.00× manual Landscape range remains a suggested starting point rather than an independently validated result.
 
-**Soft Restoration — experimental noise**
+**Historical noise experiment (retired controls)**
 
-The initial large-face portrait test recommended 0.010 input noise and 0.005 latent noise. A follow-up with both noise inputs set to zero showed no clear visual advantage from adding noise in this particular comparison. This is not a general conclusion about restoration of degraded inputs.
+The earlier custom-upscaler portrait test found no clear visual advantage from adding a small amount of noise rather than leaving noise at zero. Native SeedVR2 does not expose those custom noise controls; Soft Restoration and the corresponding inputs/outputs are no longer part of Adaptive Settings.
 
 </details>
 
 ### Technical reference
 
-Open the sections below for complete parameter definitions, optional setup, backend-specific connections, and known limitations.
+Open the sections below for parameter definitions, optional setup, native connections, and known limitations.
 
 <details>
 <summary><strong>All analysis and resolution parameters</strong></summary>
@@ -634,7 +630,6 @@ Open the sections below for complete parameter definitions, optional setup, back
 | `protect_small_faces` | true | Limit automatic recommendations using absolute face pixels, proportional face size and image quality. Advisory only in Custom. |
 | `face_detection` | Auto | Prefer a user-supplied local YuNet model, otherwise use OpenCV Haar if available. Also supports OpenCV Haar, YuNet (Local) and Disabled. |
 | `vae_profile` | Balanced | Independent encoding/decoding tiling profile. |
-| `batch_size` | 1 | SeedVR2 custom frame grouping; valid values follow 4n+1. Keep 1 for independent still images. |
 
 Measurements include resolution, aspect ratio, megapixels, contrast, gradient-based sharpness and blur proxies, noise estimated from lower-detail samples, edge density and detail complexity. Low contrast or insufficient samples can produce an Unknown estimate rather than a false quality classification. The input is not modified. For RGBA, transparent pixels are composited against neutral gray **for measurement only**; the original channels are passed through.
 
@@ -645,16 +640,14 @@ Measurements include resolution, aspect ratio, megapixels, contrast, gradient-ba
 
 The largest detected face informs Auto framing; the smallest relevant face limits the recommended scale. Auto falls back to General / Other when framing is uncertain. Small, profile, occluded, or unsampled faces may be missed.
 
-Soft Restoration may recommend 0.010 input noise and 0.005 latent noise for a clean, highly detailed image with low estimated facial risk, or a manually selected Landscape/Architecture scene with a successful scan. Otherwise both remain zero. These values are experimental.
-
-In Custom, set `custom_upscale_factor` (default 1.50) for Adaptive Scale, or use the selected target mode. `custom_input_noise_scale` and `custom_latent_noise_scale` default to 0.000, and `custom_color_correction` defaults to lab. These advanced controls are ignored outside Custom. Manual resolution conflicts with hard limits are rejected rather than silently replacing the requested setting; even-pixel alignment may cause a small reported adjustment.
+In Custom, set `custom_upscale_factor` (default 1.50) for Adaptive Scale, or select a target-resolution mode. Set `custom_color_correction` to lab, wavelet, adain, or none (default lab). These controls are hidden and ignored outside Custom. The custom VAE tile controls are shown only when VAE Profile is Custom. Values are retained when hidden. Manual resolution conflicts with hard limits are rejected; even-pixel alignment may cause a small reported adjustment.
 
 </details>
 
 <details>
 <summary><strong>Resolution limits and alignment</strong></summary>
 
-The custom SeedVR2 upscaler interprets `resolution` as the shortest edge and `max_resolution` as the longest-edge cap. This controller emits an even shortest-edge value between 16 and 16384, with an even hard cap. `upscale_factor`, `target_width` and `target_height` describe the same planned geometry, accounting for rounding.
+Native Upscaler uses the recommended `upscale_factor` and longest-edge `max_resolution` directly. The conservative planner continues to align the estimated output to even pixels and a 16-pixel minimum short edge. The estimated width, height, and megapixels are included in the report rather than duplicated as output sockets.
 
 No downscaling is requested. If a target is below the input dimensions, non-Custom mode retains at least the original dimensions where legal. If the hard limits or minimum backend dimensions make preservation impossible, the node raises a descriptive error. Target sizes are goals rather than guarantees; even-pixel alignment, aspect ratio and backend-specific alignment may cause small differences. Overrides and conflicts are reported.
 
@@ -665,7 +658,7 @@ No downscaling is requested. If a target is below the input dimensions, non-Cust
 
 No Tiling sets both tiling booleans to false; size 512 and overlap 128 are then ignored.
 
-In VAE Profile Custom, `encode_tiled`, `encode_tile_size`, `encode_tile_overlap`, `decode_tiled`, `decode_tile_size` and `decode_tile_overlap` are independent. Each tile size uses multiples of 64 (64–4096) for a shared valid subset of native and custom schemas; each overlap uses multiples of 32 and must be smaller than its tile. The default custom values are enabled, 512 and 128 for both stages. Some native VAE nodes further adjust overlap internally. Tiling primarily controls memory, throughput and seams, not facial fidelity. No Tiling can increase VRAM requirements considerably.
+In VAE Profile Custom, `encode_tiled`, `encode_tile_size`, `encode_tile_overlap`, `decode_tiled`, `decode_tile_size` and `decode_tile_overlap` are independent. Each tile size uses multiples of 64 (64–4096) for compatibility with native tiled VAE nodes; each overlap uses multiples of 32 and must be smaller than its tile. The default custom values are enabled, 512 and 128 for both stages. Some native VAE nodes further adjust overlap internally. Tiling primarily controls memory, throughput and seams, not facial fidelity. No Tiling can increase VRAM requirements considerably.
 
 </details>
 
@@ -685,52 +678,37 @@ The overview scan is bounded to 1280 px per side; larger images receive addition
 </details>
 
 <details>
-<summary><strong>Full custom SeedVR2 connection reference</strong></summary>
+<summary><strong>Full output and native connection reference</strong></summary>
 
-Connect the following outputs to the corresponding widgets/sockets. Expose widget inputs if needed by your ComfyUI frontend version.
+All 11 outputs are intended for the native ComfyUI SeedVR2 Workflow. Use only the connections needed for your setup.
 
-| Output | Type | Destination |
+| Output | Type | Native Upscaler input or purpose |
 |---|---|---|
-| IMAGE | IMAGE | SeedVR2 Video Upscaler image input; original image/batch unchanged. |
-| resolution | INT | Video Upscaler: resolution |
-| max_resolution | INT | Video Upscaler: max_resolution |
-| input_noise_scale | FLOAT | Video Upscaler: input_noise_scale |
-| latent_noise_scale | FLOAT | Video Upscaler: latent_noise_scale |
-| color_correction | COMBO | Video Upscaler: color_correction (lab, wavelet, wavelet_adaptive, hsv, adain, none) |
-| batch_size | INT | Video Upscaler: batch_size |
-| encode_tiled | BOOLEAN | SeedVR2 (Down)Load VAE Model: encode_tiled |
-| encode_tile_size | INT | VAE Model: encode_tile_size |
-| encode_tile_overlap | INT | VAE Model: encode_tile_overlap |
-| decode_tiled | BOOLEAN | VAE Model: decode_tiled |
-| decode_tile_size | INT | VAE Model: decode_tile_size |
-| decode_tile_overlap | INT | VAE Model: decode_tile_overlap |
-| upscale_factor | FLOAT | Recommended multiplier (also used for native resize). |
-| analysis | STRING | Display Any or another text node. |
-| target_width | INT | Estimated even target width. |
-| target_height | INT | Estimated even target height. |
-| native_color_correction | COMBO | Native post-processing method; separate from the custom COMBO. |
+| IMAGE | IMAGE | image — source image unchanged |
+| upscale_factor | FLOAT | upscale_factor (Multiplier mode), or Smart Tile \| Prepare → upscale_by |
+| max_resolution | INT | max_resolution |
+| color_correction | COMBO | color_correction |
+| encode_tiled | BOOLEAN | encode_tiled (Custom VAE profile) |
+| encode_tile_size | INT | encode_tile_size (Custom VAE profile) |
+| encode_tile_overlap | INT | encode_tile_overlap (Custom VAE profile) |
+| decode_tiled | BOOLEAN | decode_tiled (Custom VAE profile) |
+| decode_tile_size | INT | decode_tile_size (Custom VAE profile) |
+| decode_tile_overlap | INT | decode_tile_overlap (Custom VAE profile) |
+| analysis | STRING | Display Any or another text node |
 
-The COMBO outputs use ComfyUI's actual COMBO socket type, not STRING or a wildcard. They only emit members of their respective known option sets. Model selection, attention, BlockSwap, offload, seed and compilation remain under user control.
+The color output uses the native COMBO type and emits only lab, wavelet, adain or none.
 
-</details>
-
-<details>
-<summary><strong>Full native ComfyUI SeedVR2 connection reference</strong></summary>
-
-Keep the official native SeedVR2 Workflow intact and connect the adaptive outputs at the following points.
+**Individual native ComfyUI nodes**
 
 | Adaptive output | Native destination |
 |---|---|
-| IMAGE | Original image path, retaining the Workflow's alpha join if needed. |
+| IMAGE | Source image path, preserving the alpha join if needed |
 | upscale_factor | Resize Image/Mask → scale by multiplier → multiplier |
-| target_width + target_height | Alternative: Resize Image/Mask → scale dimensions (crop disabled) |
-| native_color_correction | Post-Process SeedVR2 Output → color_correction_method |
-| encode_tile_size / encode_tile_overlap | VAE Encode (Tiled) → tile_size / overlap, if that node is used |
-| decode_tile_size / decode_tile_overlap | VAE Decode (Tiled) → tile_size / overlap, if that node is used |
+| color_correction | Post-Process SeedVR2 Output → color_correction_method |
+| encode_tile_size / encode_tile_overlap | VAE Encode (Tiled) → tile_size / overlap |
+| decode_tile_size / decode_tile_overlap | VAE Decode (Tiled) → tile_size / overlap |
 
-The native color choices are lab, wavelet, adain and none. For a manual custom choice of hsv or wavelet_adaptive, the separate native output recommends lab and reports the difference; the custom output remains unchanged.
-
-The native Workflow uses SeedVR2 preprocessing, VAE Encode, Apply SeedVR2 Conditioning, KSampler, VAE Decode and SeedVR2 post-processing. Keep the official one-step baseline: **1 step, CFG 1.0, Euler, Simple, denoise 1.00**. Native SeedVR2 does not expose the same input/latent noise scale widgets; do not connect either noise output to KSampler denoise. The tiled/untiled VAE nodes must be chosen manually in the native Workflow. No external node is patched. The shared geometry and typed outputs are based on the official schemas; verify live connections against the installed ComfyUI and SeedVR2 versions.
+When wiring the individual native nodes, select the normal or tiled VAE nodes manually according to the report. The max_resolution cap is already included in the recommended multiplier; Native Upscaler additionally enforces it as an input. Keep the official native one-step sampler baseline. Model and VAE choice, seed and device management remain under user control.
 
 </details>
 
@@ -739,12 +717,171 @@ The native Workflow uses SeedVR2 preprocessing, VAE Encode, Apply SeedVR2 Condit
 
 The read-only report appears in the classic node after execution and is also returned as `analysis`. It includes input/estimated output dimensions, factor, scene and confidence, detector status, face count and smallest face, sharpness, noise, complexity, risk, settings and reasons for any limits. The inline report is runtime-only and is not saved as a Workflow widget value.
 
-A same-resolution IMAGE batch is analyzed frame by frame; a single scalar settings tuple uses the most conservative recommendation and highest relevant risk across all frames. The entire IMAGE batch is passed through unchanged. Mixed-resolution ComfyUI IMAGE **lists** follow normal ComfyUI list mapping: each list element is processed separately and has its own recommendation. This is not temporal tracking or video scene analysis. For videos, select the downstream temporal configuration explicitly; the adapter never increases batch_size automatically.
+A same-resolution IMAGE batch is analyzed frame by frame; a single scalar settings tuple uses the most conservative recommendation and highest relevant risk across all frames. The entire IMAGE batch is passed through unchanged. Mixed-resolution ComfyUI IMAGE **lists** follow normal ComfyUI list mapping: each list element is processed separately and has its own recommendation. This is not temporal tracking or video scene analysis. Native Upscaler expects a single still-image tensor per execution; use independent IMAGE list items for multiple stills. The adaptive report does not provide temporal or video settings.
 
 </details>
 
 > [!NOTE]
 > Image statistics, scene confidence and reconstruction risk are experimental heuristics, not calibrated quality scores or a prediction of anatomy. Detection may miss small or occluded faces. The node does not perform facial recognition, inpainting or Face Detailer processing.
+
+---
+
+## SeedVR2 Native Upscaler
+
+![SeedVR2 Native Upscaler](./images/seedvr2_native_upscaler.png)
+
+Run ComfyUI's native SeedVR2 image upscaling Workflow using one compact node. It is an alternative to wiring the individual native processing nodes by hand, not a replacement for Adaptive Settings or a separate SeedVR2 model implementation.
+
+**Requirements:** a recent ComfyUI installation with native SeedVR2 support, a compatible native SeedVR2 diffusion model (3B or 7B) and its matching VAE. No external SeedVR2 plugin is required.
+
+### Quick start
+
+1. Load the native SeedVR2 diffusion model with Load Diffusion Model and its VAE with Load VAE.
+2. Connect MODEL, VAE and the source IMAGE to SeedVR2 Native Upscaler.
+3. Start with Multiplier, 1.50×, a 4096 px maximum resolution, LAB, and the Balanced VAE profile.
+4. Fix the seed to compare different settings. Connect the IMAGE output to Preview Image or Save Image.
+
+```text
+Load Diffusion Model ── MODEL ──┐
+Load VAE ───────────────── VAE ─┼─ SeedVR2 Native Upscaler → Save Image
+Source image ─────────── IMAGE ─┘
+```
+
+The model and VAE loaders remain external, so they can be reused in other branches. No visible Subgraph or Nodes 2.0 interface is required.
+
+### Main controls
+
+| Control | Default | What it does |
+|---|---|---|
+| Seed | 42 | Controls native sampling; fix it for comparisons. |
+| Resolution Mode | Multiplier | Select a scale factor, shortest edge, longest edge, or Smart Tile geometry. |
+| Upscale Factor | 1.50 | Multiplier from 1.00× to 8.00×. |
+| Target Resolution | 2048 | Desired edge in either target-resolution mode; hidden in Multiplier and Smart Tile modes. |
+| Max Resolution | 4096 | Limits the longest resized edge; 0 uses the 16384 px technical ceiling. In Smart Tile mode, this is a per-tile safety limit. |
+| Scale Method | lanczos | Native resize interpolation before VAE encoding. |
+| Color Correction | lab | Native post-processing: lab, wavelet, adain, or none. |
+| VAE Profile | Balanced | Select normal or tiled VAE encoding and decoding. |
+| Show Advanced | Disabled | Reveal the native sampler parameters for experiments. |
+
+The resolution limit is applied to the resize factor without stretching the image. The node does not intentionally downscale an image: raise the cap or target if it is below the input. Native padding, cropping and rounding can affect the exact final dimensions. The maximum resolution is not a guarantee of available VRAM.
+
+### Using Adaptive Settings
+
+Adaptive Settings is optional. Use it when you want image-aware recommendations, face protection and an analysis report instead of choosing the factor yourself.
+
+| Adaptive Settings output | Native Upscaler input |
+|---|---|
+| IMAGE | image |
+| upscale_factor | upscale_factor (Multiplier mode) |
+| max_resolution | max_resolution |
+| color_correction | color_correction |
+
+Connect the model and VAE as in the manual Workflow. Convert the corresponding widgets to inputs when necessary. For the simplest setup, select the same VAE profile on both nodes.
+
+For adaptive VAE control, select `vae_profile = Custom` on Native Upscaler and connect the six matching `encode_*` and `decode_*` outputs. This makes encoder/decoder tiling choices independent. Keep the sampler at its native baseline.
+
+> [!IMPORTANT]
+> The Adaptive Settings color output is a native COMBO and connects directly to the Native Upscaler color selector. The connected value takes priority over the manual selection. Native sampler denoise is not a noise-scale control.
+
+### Smart Tile Workflow
+
+![SeedVR2 Native Upscaler with Smart Tile](./images/seedvr2_smart_tile_workflow.png)
+
+Use the optional Smart Tile Upscaler module from VicNodes when you want to process overlapping image fragments independently. This is **external image tiling**, not native VAE tiling. Analyze the complete image **once, before splitting it**, so scene type and facial-risk decisions describe the entire composition rather than isolated fragments.
+
+```text
+Source IMAGE → SeedVR2 Adaptive Settings → Smart Tile | Prepare
+                                            │          │
+                                          tiles     tile_info
+                                            ↓          ↓
+                                         SeedVR2 Native Upscaler
+                                            │
+                                            ↓
+                                     Smart Tile | Reassemble → Save Image
+                                            ↑
+                                Prepare.tile_info (same metadata)
+```
+
+| From | To |
+|---|---|
+| Adaptive Settings.IMAGE | Prepare.image |
+| Adaptive Settings.upscale_factor | Prepare.upscale_by |
+| Adaptive Settings.color_correction | Native Upscaler.color_correction |
+| Adaptive Settings.max_resolution | Native Upscaler.max_resolution (optional tile safety limit) |
+| Prepare.tiles | Native Upscaler.image |
+| Prepare.tile_info | Native Upscaler.tile_info and Reassemble.tile_info |
+| Native Upscaler.IMAGE | Reassemble.tiles |
+
+Connect the native MODEL and VAE directly to the Native Upscaler as usual. Convert destination widgets to inputs when needed. For matching VAE profiles, no additional VAE links are necessary; to use the six adaptive VAE outputs, select Custom on the Native Upscaler. Connect Prepare.preview separately to Preview Image, never as the processing source.
+
+**Recommended starting point**
+
+| Node | Settings |
+|---|---|
+| Adaptive Settings | Detail Enhancement, Auto, protect_small_faces enabled, Balanced VAE |
+| Prepare | upscale_by linked to Adaptive Settings, 3 × 3 grid, overlap 0.20, tile_scale 1.00, Preserve full image |
+| Native Upscaler | resolution_mode = Smart Tile, seed fixed (e.g. 3), Balanced VAE, native one-step baseline |
+| Reassemble | cosine, blend_strength 1.00, color_match off, output_scale 1.00, restore_original_size false |
+
+With Smart Tile mode, the native multiplier is derived automatically from the Prepare metadata; do not link the global Adaptive Settings multiplier to Native Upscaler.upscale_factor. Both manual resolution widgets are hidden when not linked. The same factor is applied to every tile, including differently sized edge and interior tiles.
+
+| Prepare.tile_scale | Native multiplier |
+|---|---:|
+| 1.00 (recommended first test) | 1.00× |
+| 0.75 | 1.33× |
+| 0.50 | 2.00× |
+| 0.25 | 4.00× |
+
+A factor of 1.00 still executes native SeedVR2 restoration. Lower tile_scale values deliberately reduce the input detail before restoration and can make the model reconstruct more information. The recommended starting point (1.00) avoids that extra downsampling. The intended final canvas is controlled by Prepare.upscale_by; Reassemble restores each processed tile to its recorded geometry, allowing for native pixel rounding and cropping. Its output_scale and restore_original_size can deliberately change the final dimensions.
+
+Smart Tile mode supports tile_scale from 0.125 to 1.00 (native 8× to 1×), one tile per list entry, RGB/RGBA, and up to 256 tiles. The latest Smart Tile metadata includes the exact tile_scale; older v1 metadata is supported by inferring one common scale from all regions, which may be approximate for arbitrary linked scale values. If a tile would exceed max_resolution, the run fails with an explanation instead of independently clamping its scale. Increase the grid density or the limit. Use Preserve full image to retain every border pixel.
+
+**RGB/RGBA handling**
+
+Smart Tile | Reassemble (v1.0.2) uses the actual processed tile channels instead of requiring them to match the source image. RGB-only outputs remain RGB; RGBA outputs retain their supplied alpha. If tiles have mixed channel counts, Reassemble promotes the RGB tiles to RGBA by adding an opaque alpha channel. If the processor has discarded source alpha, Reassemble logs a warning; lost transparency cannot be reconstructed. The fix does not change geometry, overlap, or blending. The corrected native Smart Tile Workflow has been verified in ComfyUI.
+
+For transparent source images, preserve their RGBA channels in Prepare. If using the optional `alpha_mask` input of Native Upscaler, do not link the unsplit full-image mask to every individual tile; the mask must correspond to that tile.
+
+You can also use Smart Tile mode without Adaptive Settings: set Prepare.upscale_by manually (e.g. 2.00), then select the desired color correction once on Native Upscaler. A fixed seed and shared settings improve consistency, but separate generative tile processing can still produce different texture or local color. Use overlap and blending to reduce seams; increase tile size or process the whole image if VRAM permits and discontinuities persist.
+
+### VAE and advanced controls
+
+| VAE Profile | Encode | Decode |
+|---|---|---|
+| Low VRAM | Tiled 256 / 64 | Tiled 256 / 64 |
+| Balanced | Tiled 512 / 128 | Tiled 512 / 128 |
+| High Quality | Tiled 1024 / 256 | Tiled 1024 / 256 |
+| No Tiling | Normal | Normal |
+| Custom | Independent settings | Independent settings |
+
+Tile values are size / overlap in pixels. The native decoder may apply its own overlap restrictions. Use Low VRAM if the Balanced profile is too demanding. No Tiling matches the standard VAE Encode / VAE Decode nodes in the official template, but may use substantially more memory.
+
+The official one-step sampling baseline is:
+
+| Parameter | Value |
+|---|---|
+| Steps | 1 |
+| CFG | 1.0 |
+| Sampler | euler |
+| Scheduler | simple |
+| Denoise | 1.00 |
+
+Only expose these controls when needed. Turning Show Advanced off hides them without resetting their stored values; stored sampling values still apply even when hidden. Custom VAE controls likewise retain their values; only the Custom profile uses them. The sampler and scheduler choices come from the installed ComfyUI. The classic node layout retains its width when expanding or collapsing controls and when widget inputs are connected or disconnected; visible controls change the required height rather than forcing the node back to its default size.
+
+<details>
+<summary><strong>Native execution and limitations</strong></summary>
+
+The backend builds an execution graph using the native Resize Image/Mask, Pre-Process SeedVR2 Input, VAE Encode, Apply SeedVR2 Conditioning, KSampler, VAE Decode and Post-Process SeedVR2 Output nodes. When an alpha mask is connected, the native Join Image with Alpha step precedes resizing. The original resized image is retained as the post-processing reference. The optional mask uses ComfyUI transparency semantics (0 opaque, 1 transparent) and replaces an existing alpha channel when connected.
+
+One RGB or RGBA still image is processed per execution. ComfyUI IMAGE lists can be mapped one image at a time; multi-frame IMAGE tensors are rejected deliberately. This node is not a video upscaler, does not implement additional diffusion or model-management controls, and does not patch native classes or automatically download models. Device placement and memory management remain with ComfyUI.
+
+Graph construction and frontend controls have been tested offline, and practical native still-image and Smart Tile runs have been verified in ComfyUI. Visual quality, VRAM usage and runtime depend on the installed models, settings and hardware; pixel-identical output against the official individual-node Workflow has not been established.
+
+</details>
+
+### Comparing with the official native Workflow
+
+For a controlled first test, run the original individual-node Workflow and the compact node with the same image, model, VAE, seed, multiplier, resize interpolation, VAE tiling and color correction. Keep the native one-step sampler baseline. Compare actual output dimensions, facial features and fine detail at the same viewing scale. The same processing stages are used, but performance and pixel-identical output have not been established.
 
 ---
 
@@ -841,42 +978,48 @@ This is a local safeguard, not a sandbox for malicious concurrent filesystem mod
 ## Requirements
 
 - A working ComfyUI installation with PyTorch, NumPy, and Pillow.
-- The classic node interface for the Any Switch and Display Any frontend features, Smart Photo Finish preset controls, and the SeedVR2 Adaptive Settings report.
+- The classic node interface for the Any Switch and Display Any frontend features, Smart Photo Finish preset controls, the SeedVR2 Adaptive Settings report, and the Native Upscaler conditional controls.
 - Optional: an existing compatible OpenCV installation and local detector for facial analysis.
 
-The module does not require Inspire Pack, WAS Node Suite, rgthree-comfy or SeedVR2 to load. Restart ComfyUI and refresh the browser after installation or updating frontend extensions.
+The module does not require Inspire Pack, WAS Node Suite, rgthree-comfy or any external SeedVR2 plugin to load. Restart ComfyUI and refresh the browser after installation or updating frontend extensions.
 
-All parameters have English tooltips. Widgets remain visible in this release; controls that do not apply to the selected mode are ignored where documented.
+All parameters have English tooltips. SeedVR2 nodes use conditional widgets to keep the classic canvas compact; values are retained when hidden. Refer to each node for which settings are active.
 
 ## Latest release
 
-**Version 1.2.0 — SeedVR2 Adaptive Settings**
+**Version 1.3.0 — Native SeedVR2 Workflow and Smart Tile Integration**
 
-<details>
-<summary><strong>Release highlights</strong></summary>
+- Added SeedVR2 Native Upscaler, consolidating the native still-image processing stages into one compact node.
+- Reworked SeedVR2 Adaptive Settings exclusively for native ComfyUI SeedVR2, with 11 focused outputs and four quality presets.
+- Removed non-native noise-scale controls, temporal grouping, duplicate color output and redundant resolution outputs. Estimated dimensions remain in the report.
+- Preserved the existing adaptive scale, small-face protection, local face detection and VAE profiles for the surviving presets.
+- Added direct native COMBO compatibility between Adaptive Settings and Native Upscaler, with the four native color-correction choices.
+- Added manual multiplier and target-resolution modes, optional alpha input, independent VAE tiling, and the native one-step sampling baseline.
+- Added conditional Custom preset and Custom VAE controls, preserving values when hidden. Added Show Advanced for native sampling controls and fixed the Native Upscaler layout to retain its width when expanding controls or changing input connections.
+- Added Smart Tile resolution mode: optional geometry metadata, a shared multiplier for all external tiles, and whole-image Adaptive Settings integration. Existing modes and the compact, width-preserving layout are retained.
+- Consolidated the companion Smart Tile Upscaler v1.0.2 integration: Prepare carries the exact tile scale, and Reassemble handles RGB/RGBA changes and mixed-channel tiles automatically with an updated memory estimate and transparency warnings.
+- Updated the practical recommendations, connection tables and troubleshooting guidance for native SeedVR2 and Smart Tile.
+- Preserved the seven other Image and Text Tools nodes. No external SeedVR2 plugin is required.
 
-- Added SeedVR2 Adaptive Settings, a CPU-based image analyzer and settings controller with unmodified IMAGE passthrough.
-- Added composition-aware scale recommendations, optional local face detection, small-face protection, five quality presets and independent VAE tiling profiles.
-- Added typed outputs for the SeedVR2 custom upscaler and VAE loader, plus dedicated native resize and color-correction outputs.
-- Added a read-only analysis report and conservative shared-batch recommendations with explicit warnings and resolution limits.
-- Preserved all seven existing node IDs, inputs, outputs, defaults and directory permissions. SeedVR2 and OpenCV remain optional.
-
-</details>
+> [!IMPORTANT]
+> If upgrading from an unpublished development build of SeedVR2 Adaptive Settings, remove the old Adaptive Settings node and add the current one. The native-only schema has a new internal node ID to prevent old positional connections from silently attaching to the wrong outputs. The visible node name is unchanged.
 
 ## Sources
 
 **SeedVR2 and face detection**
 
-- [SeedVR2 Video Upscaler — original custom node](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler) — upscale implementation and parameter definitions.
-- [SeedVR2 custom upscaler schema](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/blob/main/src/interfaces/video_upscaler.py) and [VAE loader schema](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/blob/main/src/interfaces/vae_model_loader.py) — typed outputs, resolution semantics, noise scales and tiling.
+- [SeedVR2 Video Upscaler — original custom node](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler) — historical reference used during early adaptive-policy experiments.
+- [SeedVR2 custom upscaler schema](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/blob/main/src/interfaces/video_upscaler.py) and [VAE loader schema](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler/blob/main/src/interfaces/vae_model_loader.py) — historical reference for earlier compatibility testing; not a runtime dependency or an active integration.
 - [ComfyUI — native SeedVR2 tutorial](https://docs.comfy.org/tutorials/utility/seedvr2) and [official 7B Workflow template](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/utility_seedvr2_7b_int8_upscale_image.json) — native one-step Workflow and resize/conditioning/post-processing.
 - [ComfyUI — native resize implementation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_post_processing.py), [native post-processing documentation](https://github.com/Comfy-Org/embedded-docs/blob/main/comfyui_embedded_docs/docs/SeedVR2PostProcessing/en.md), and [backend connection validation](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_execution/validation.py) — geometry and COMBO compatibility.
+- [VicNodes — Smart Tile Upscaler](https://github.com/VictorDmAlves/comfyui-vicnodes/tree/main/modules/smart_tile_upscaler) — external IMAGE-list tiling, shared geometry and reassembly.
 - [OpenCV Zoo — YuNet face detector](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [OpenCV Haar cascade data](https://github.com/opencv/opencv/tree/4.x/data/haarcascades) — optional local detection.
 
 **Image processing and ComfyUI**
 
 - [PyTorch — Tensor operations and functional image filtering](https://docs.pytorch.org/docs/stable/nn.functional.html)
 - [PyTorch — Random number generation](https://docs.pytorch.org/docs/stable/generated/torch.Generator.html)
+- [ComfyUI — Node Expansion](https://docs.comfy.org/custom-nodes/backend/expansion) — native backend execution graph construction.
 - [ComfyUI — Data Lists and List Processing](https://docs.comfy.org/custom-nodes/backend/lists)
 - [ComfyUI — Custom Node Properties](https://docs.comfy.org/custom-nodes/backend/server_overview)
 **Node design references**

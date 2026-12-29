@@ -14,20 +14,26 @@ The module **does not perform AI upscaling itself**. Your chosen upscaler proces
 
 ## Latest release
 
+### 1.0.2
+- Added tile_scale to the existing VIC_TILE_INFO metadata for seamless integration with SeedVR2 Native Upscaler's Smart Tile resolution mode.
+- Improved RGB/RGBA compatibility in Reassemble, automatically detecting processed tile channels and normalizing mixed outputs.
+- Preserved existing alpha channels, added opaque alpha when necessary, and introduced warnings when original transparency is lost.
+- Updated memory preflight calculations to account for the actual output channel count.
+- Expanded regression tests for channel normalization, transparency handling, metadata compatibility, and resized tiles.
+- Updated documentation with the recommended SeedVR2 Native Upscaler Workflow and Adaptive Settings integration.
+- Preserved backward compatibility with v1.0.1, including node IDs, inputs, outputs, defaults, tiling geometry, blending methods, and existing Workflows.
+
 ### 1.0.1
-- Improved memory safety with preventive allocation checks to reduce excessive RAM and VRAM usage.
-- Strengthened tile_info validation to detect invalid dimensions, coordinates, tile indices, and reconstruction metadata.
-- Expanded automated tests, including memory limits, malformed metadata, and optional native ComfyUI resize integration.
-- Removed obsolete experimental labeling and unused imports.
-- Updated documentation with tile size, resolution, and overlap limits.
-- Preserved full backward compatibility with v1.0.0, including node IDs, inputs, outputs, default settings, and existing Workflows.
+- Added memory preflight checks before large tile and reconstruction allocations, without changing existing resolution or tile-count limits.
+- Strengthened `tile_info` validation to reject corrupted dimensions, tile coordinates, indices, and processing order before reconstruction.
+- Expanded regression tests, with optional integration checks for ComfyUI's native Lanczos resize.
+- Updated technical limitations and removed an outdated experimental code description.
 
 ### 1.0
 - Initial stable release of Smart Tile Upscaler for VicNodes.
 - Added Smart Tile | Prepare and Smart Tile | Reassemble.
-- Added configurable image scaling, tile grids, overlap, and automatic reconstruction.
-- Added four clean, individual tile preview modes.
-- Added feather, cosine, legacy, and hard blending.
+- Added customizable image scaling, tile grids, overlap, and automatic reconstruction.
+- Added four clean, individual tile preview modes and four blending methods.
 - Designed for independent tile processing with external upscalers such as SeedVR2.
 
 ## Nodes
@@ -56,6 +62,19 @@ Connect the **VAE** and **DiT** loaders directly to SeedVR2 as usual. The previe
 > **Recommended:** Refine your image with a second sampler pass before Smart Tile + SeedVR2 when you want additional detail. This is optional if the source image is already high-resolution and visually clean.
 
 **Important:** Connect Prepare's `tiles` directly to the SeedVR2 `image` input, and connect SeedVR2's `IMAGE` output to `Reassemble.tiles`. **Do not convert the IMAGE list into a batch.** Each tile should be processed independently, in its original order. For the illustrated SeedVR2 Workflow, `batch_size = 1` is recommended.
+
+## Native SeedVR2 Workflow (recommended for native models)
+
+The **SeedVR2 Native Upscaler** supports a dedicated Smart Tile resolution mode. It uses Prepare's metadata to apply the same multiplier (1 / tile_scale) to each tile. The original external-upscaler Workflow above remains supported.
+
+- Analyze the complete image with SeedVR2 Adaptive Settings **before** Prepare, not after splitting it. Connect Adaptive Settings.IMAGE → Prepare.image and Adaptive Settings.upscale_factor → Prepare.upscale_by.
+- Connect Prepare.tiles → Native Upscaler.image, and Prepare.tile_info → both Native Upscaler.tile_info and Reassemble.tile_info.
+- Select Smart Tile in Native Upscaler.resolution_mode; connect Adaptive Settings.color_correction (optional) and the native MODEL/VAE loaders. Connect Native Upscaler.IMAGE → Reassemble.tiles.
+- Start with a 3 × 3 grid, overlap 0.20, tile_scale 1.00, fixed seed, Balanced VAE, cosine blending, color_match off, and output_scale 1.00. Adaptive Settings can be bypassed if you prefer a manually selected global upscale_by (e.g. 2.00).
+
+For this native mode, use tile_scale between 0.125 and 1.00. The native multiplier is derived from the metadata rather than chosen independently for each tile. A tile_scale of 1.00 avoids downsampling the prepared tiles before generative processing. Reassemble retains the canvas dimensions (unless output scaling or restoration is enabled). If a tile would exceed the Native Upscaler's max_resolution cap, increase the grid density or cap before running. Shared settings help consistency but cannot guarantee identical details across tiles.
+
+See [Image and Text Tools — Smart Tile Workflow](../image_text_tools/README.md#smart-tile-workflow) for complete native connections and setup recommendations.
 
 ## Example: Smart Tile + SeedVR2 Workflow
 
@@ -86,7 +105,7 @@ The first resize (`upscale_by`) acts on the complete input image. Prepare then d
 | Output | Type | Use |
 |---|---|---|
 | `tiles` | `IMAGE` list | Ordered tiles sent to SeedVR2; one image per list entry. |
-| `tile_info` | `VIC_TILE_INFO` | Original/prepared sizes, tile and core coordinates, grid layout, overlaps, and ordering needed for reconstruction. |
+| `tile_info` | `VIC_TILE_INFO` | Original/prepared sizes, tile and core coordinates, grid layout, overlaps, tile_scale, and ordering needed for reconstruction. |
 | `preview` | `IMAGE` list | Individual clean images for the native `Preview Image` gallery. |
 
 ### Preview modes
@@ -129,12 +148,13 @@ For comparisons with an existing ComfyUI Essentials tiling Workflow, try **`Esse
 
 ## Notes and limitations
 
-- **Keep tile order unchanged.** Reordering or batching intermediate images can cause incorrect reconstruction or unintended interaction between tiles.
-- **Memory usage scales with tile count and image size.** A maximum of 256 tiles across all input images is enforced. Previewing many full-resolution tiles can also use considerable memory.
-- **RGBA support depends on the processor.** The Smart Tile pipeline can handle RGBA inputs, but you should verify channel handling in the external upscaler.
-- **Blending reduces visible seams; it cannot guarantee identical details** when an external model produces inconsistent content across adjacent tiles.
 - **Minimum tile size:** Each tile must be at least 16 × 16 pixels after `tile_scale` is applied. Smaller tiles are rejected before processing.
 - **Prepared canvas limit:** Prepare rejects resized canvases larger than 256 megapixels. This is a basic safety limit, not a guarantee that the image will fit in available RAM or VRAM.
+- **Memory preflight:** Prepare and Reassemble estimate temporary memory needs before large allocations and can reject a run if the estimated requirement exceeds available memory. This is a best-effort safeguard, not an exact prediction or a guarantee against out-of-memory errors. On devices without a supported memory query, no memory-based rejection is applied.
+- **Keep tile order unchanged.** Reordering or batching intermediate images can cause incorrect reconstruction or unintended interaction between tiles.
+- **Memory usage scales with tile count and image size.** A maximum of 256 tiles across all input images is enforced. Previewing many full-resolution tiles can also use considerable memory.
+- **RGB/RGBA compatibility:** Reassemble uses the actual processed tile format, independently of the source format. RGB-only outputs remain RGB; RGBA outputs retain their alpha. Mixed tiles are reconstructed as RGBA, with opaque alpha added to RGB tiles. If the external processor discards source alpha, Reassemble logs a warning; lost transparency cannot be restored.
+- **Blending reduces visible seams; it cannot guarantee identical details** when an external model produces inconsistent content across adjacent tiles.
 
 ## Sources and credits
 
